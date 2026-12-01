@@ -28,7 +28,7 @@ main(void)
 		kr = mach_msg(buf, 2 | 0x100000, 0, sizeof(buf), port, 0, 0);
 		if (kr != 0) { out("hid-stub: receive error "); hex((u32)kr, 8); out("\n"); continue; }
 		id = buf[5];
-		out("hid-stub: id "); hex(id, 8); out(" size "); hex(buf[1], 8); out(" bits "); hex(buf[0], 8); out("\n");
+		if (id == 0x11170) { out("hid-stub: open, size "); hex(buf[1], 8); out("\n"); }	/* only the opens: the other requests are many */
 		for (i = 0; i < 16; i++) rep[i] = 0;
 		rep[2] = buf[2]; rep[5] = id + 100;			/* the reply port of the request (its remote port) is the destination of the answer */
 		if (id == 0x11170) {					/* the open: a complex answer with a send right (the session port) */
