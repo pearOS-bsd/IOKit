@@ -5,6 +5,7 @@
 // fields as IOFixed, see docs/IOHID-EVENT.md).
 #include <CoreFoundation/CoreFoundation.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 #include <math.h>
@@ -76,7 +77,7 @@ extern R IOHIDEventCreateBoundaryScrollEvent(CFAllocatorRef, uint64_t, uint32_t,
 extern R IOHIDEventCreateGenericGestureEvent(CFAllocatorRef, uint64_t, uint32_t);
 extern R IOHIDEventCreateSymbolicHotKeyEvent(CFAllocatorRef, uint64_t, uint32_t, int, uint32_t);
 extern R IOHIDEventCreateForceEvent(CFAllocatorRef, uint64_t, uint32_t, uint32_t, uint32_t, double, double);
-extern R IOHIDEventCreateCollectionEventWithUsage(CFAllocatorRef, uint64_t, uint16_t, uint16_t, uint8_t, uint32_t);
+extern R IOHIDEventCreateCollectionEventWithUsage(CFAllocatorRef, uint64_t, uint16_t, uint16_t, uint8_t, uint32_t) __attribute__((weak_import));
 extern P3 IOHIDEventGetPosition(R);
 extern P3 IOHIDEventGetPositionWithOptions(R, uint32_t);
 extern void IOHIDEventSetPosition(R, P3);
@@ -93,7 +94,7 @@ extern void IOHIDEventSetDoubleMultiple(R, const uint32_t *, const double *, CFI
 extern void IOHIDEventGetUInt64Multiple(R, const uint32_t *, uint64_t *, CFIndex);
 extern void IOHIDEventSetUInt64Multiple(R, const uint32_t *, const uint64_t *, CFIndex);
 extern void IOHIDEventGetIntegerMultipleWithOptions(R, const uint32_t *, CFIndex *, CFIndex, uint32_t);
-extern CFArrayRef IOHIDEventCreateArrayOfEventsWithType(R, uint32_t, uint32_t);
+extern CFArrayRef IOHIDEventCreateArrayOfEventsWithType(R, uint32_t, uint32_t) __attribute__((weak_import));
 extern uint32_t IOHIDEventGetTimeStampType(R);
 extern uint64_t IOHIDEventGetTimeStampOfType(R, uint32_t);
 extern void IOHIDEventSetTimeStampOfType(R, uint64_t, uint32_t);
@@ -116,7 +117,9 @@ static void info(const char *tag, R e) {
            IOHIDEventGetPhase(e), IOHIDEventIsAbsolute(e), IOHIDEventIsRepeat(e), c ? (long)CFArrayGetCount(c) : -1, IOHIDEventGetParent(e) != NULL);
     hex(tag, e);
 }
+static int skipNew;   /* EVDIFF_SKIP_NEW=1: Apple's IOKit of this macOS lacks the functions added later (see run-diff.sh) */
 int main(void) {
+    skipNew = getenv("EVDIFF_SKIP_NEW") != NULL;
     printf("typeid-registered=%d\n", IOHIDEventGetTypeID() != 0);
     for (uint32_t t = 0; t < 48; t++) {
         CFStringRef n = IOHIDEventTypeGetName(t); char b[64] = "?"; if (n) CFStringGetCString(n, b, sizeof b, kCFStringEncodingUTF8);
@@ -192,7 +195,7 @@ int main(void) {
     e = IOHIDEventCreateSymbolicHotKeyEvent(0, 9106, 36, 1, 0); info("hotkey-down", e); CFRelease(e);
     e = IOHIDEventCreateSymbolicHotKeyEvent(0, 9107, 36, 0, 0x10000); info("hotkey-up", e); CFRelease(e);
     e = IOHIDEventCreateForceEvent(0, 9108, 2, 1, 0, 0.75, 0.5); info("force", e); CFRelease(e);
-    e = IOHIDEventCreateCollectionEventWithUsage(0, 9109, 0xff00, 5, 1, 0); info("collection-usage", e); CFRelease(e);
+    if (!skipNew) { e = IOHIDEventCreateCollectionEventWithUsage(0, 9109, 0xff00, 5, 1, 0); info("collection-usage", e); CFRelease(e); }
     e = IOHIDEventCreateKeyboardEvent(0, 9110, 7, 4, 1, 0); IOHIDEventSetRepeat(e, 0); info("kbd-repeat", e); CFRelease(e);
     { R tr = IOHIDEventCreateTranslationEvent(0, 9111, 1.5, 2.5, 3.5, 0); P3 p = IOHIDEventGetPosition(tr); printf("pos translation %.3f %.3f %.3f\n", p.x, p.y, p.z);
       P3 q = { 4.5, 5.5, 6.5 }; IOHIDEventSetPosition(tr, q); p = IOHIDEventGetPosition(tr); printf("pos translation after set %.3f %.3f %.3f\n", p.x, p.y, p.z); CFRelease(tr);
@@ -211,6 +214,7 @@ int main(void) {
       IOHIDEventSetFloatMultiple(e, fl, dv3, 3); IOHIDEventGetFloatMultiple(e, fl, od, 3); printf("multi float %.3f %.3f %.3f\n", od[0], od[1], od[2]);
       IOHIDEventSetDoubleMultiple(e, fl, dv3, 3); IOHIDEventSetUInt64Multiple(e, fl, uv, 3); IOHIDEventGetUInt64Multiple(e, fl, ou, 3); printf("multi u64 %llu %llu %llu\n", ou[0], ou[1], ou[2]);
       IOHIDEventGetIntegerMultipleWithOptions(e, fl, ov, 3, 0xf0000000); printf("multi int opts %ld %ld %ld\n", (long)ov[0], (long)ov[1], (long)ov[2]); CFRelease(e); }
+    if (!skipNew)
     { R c = IOHIDEventCreateCollectionEvent(0, 9202, 0); R k1 = IOHIDEventCreateKeyboardEvent(0, 9203, 7, 4, 1, 0); R k2 = IOHIDEventCreateKeyboardEvent(0, 9204, 7, 5, 1, 0x10000); R l1 = IOHIDEventCreateLEDEvent(0, 9205, 1, 1, 1, 0);
       IOHIDEventAppendEvent(c, k1); IOHIDEventAppendEvent(c, l1); IOHIDEventAppendEvent(c, k2);
       CFArrayRef a1 = IOHIDEventCreateArrayOfEventsWithType(c, 3, 0xf0000000); printf("array kbd(all)=%ld\n", a1 ? (long)CFArrayGetCount(a1) : -1);

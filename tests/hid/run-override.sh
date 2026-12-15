@@ -23,6 +23,7 @@ $CC -w -o "$O/whoprovides" "$H/whoprovides.c" -framework IOKit -framework CoreFo
 $CC -w -o "$O/evdiff-apple" "$H/evdiff.c" -framework IOKit -framework CoreFoundation
 echo "--- without override:"; "$O/whoprovides"
 echo "--- with override:";    DYLD_INSERT_LIBRARIES="$O/lib/libpearIOHID.dylib" "$O/whoprovides"
+[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ] || export EVDIFF_SKIP_NEW=1
 "$O/evdiff-apple" > "$O/apple.txt"
 DYLD_INSERT_LIBRARIES="$O/lib/libpearIOHID.dylib" "$O/evdiff-apple" > "$O/override.txt"
 if cmp -s "$O/apple.txt" "$O/override.txt"; then echo "override transcript IDENTICAL ($(wc -l < "$O/override.txt") lines)"; else echo "override transcript DIFFERENT"; exit 1; fi
