@@ -7,8 +7,10 @@ on:
   pull_request:
     paths: ['src/hid/**', 'tests/hid/**', 'tools/hid/**', '.github/workflows/iohid-event.yml']
 jobs:
+  # pearOS targets x86_64: Apple's IOKit converts doubles to integers with the CPU's own rules (negative double to
+  # unsigned: x86_64 wraps, arm64 clamps to 0), so the strict comparison runs on an Intel runner.
   diff:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: sw_vers
@@ -21,8 +23,14 @@ jobs:
       - name: Field table is reproducible from the probe
         run: |
           python3 tools/hid/gen-field-table.py tests/hid/apple-layout.macos26.txt 2>/dev/null | diff - src/hid/IOHIDEventFieldTable.inc
-  override:
+  diff-arm64:
     runs-on: macos-latest
+    continue-on-error: true   # informational: arm64 conversion rules differ from x86_64 (see above)
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh tests/hid/run-diff.sh "$RUNNER_TEMP/diff" || (head -40 "$RUNNER_TEMP/diff/diff.txt"; exit 1)
+  override:
+    runs-on: macos-15-intel
     continue-on-error: true   # DYLD_INSERT_LIBRARIES behaviour depends on the runner's SIP
     steps:
       - uses: actions/checkout@v4
