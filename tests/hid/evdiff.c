@@ -98,6 +98,7 @@ extern uint32_t IOHIDEventGetTimeStampType(R);
 extern uint64_t IOHIDEventGetTimeStampOfType(R, uint32_t);
 extern void IOHIDEventSetTimeStampOfType(R, uint64_t, uint32_t);
 extern uint64_t IOHIDEventGetLatency(R, uint32_t);
+extern R IOHIDEventCreateProgressEvent(CFAllocatorRef, uint64_t, uint32_t, uint32_t, double);
 static void hex(const char *tag, R e) {
     CFDataRef d = e ? IOHIDEventCreateData(kCFAllocatorDefault, e) : NULL;
     printf("%s: ", tag);
@@ -221,6 +222,7 @@ int main(void) {
     { e = IOHIDEventCreateKeyboardEvent(0, 123456789, 7, 4, 1, 0); printf("tstype=%u ts0=%llu ts2=%llu\n", IOHIDEventGetTimeStampType(e), (unsigned long long)IOHIDEventGetTimeStampOfType(e, 0), (unsigned long long)IOHIDEventGetTimeStampOfType(e, 2));
       IOHIDEventSetTimeStampOfType(e, 5000, 0); printf("set type0: tstype=%u ts=%llu\n", IOHIDEventGetTimeStampType(e), (unsigned long long)IOHIDEventGetTimeStamp(e));
       printf("latency in the past >0: %d, scale ratio ok: %d\n", IOHIDEventGetLatency(e, 1000) > 0, IOHIDEventGetLatency(e, 1000) / 1000 <= IOHIDEventGetLatency(e, 1000000) + 2); CFRelease(e); }
+    e = IOHIDEventCreateProgressEvent(0, 9302, 5, 0, 42.75); info("progress", e); CFRelease(e);
     // flags, phase, timestamp
     e = IOHIDEventCreate(0, 3, 10, 0x01000000); info("flags0", e);
     IOHIDEventSetPhase(e, 0x42); IOHIDEventSetEventFlags(e, IOHIDEventGetEventFlags(e) | 0x10000); IOHIDEventSetTimeStamp(e, 99); info("flags1", e); CFRelease(e);

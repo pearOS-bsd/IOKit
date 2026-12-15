@@ -238,6 +238,10 @@ static int64_t DoubleToI64(double v) {
     if (!(v > -9223372036854775808.0 && v < 9223372036854775808.0)) return INT64_MIN;
     return (int64_t)v;
 }
+static int32_t DoubleToI32(double v) {
+    if (!(v > -2147483649.0 && v < 2147483648.0)) return INT32_MIN;
+    return (int32_t)v;
+}
 static int64_t FieldGetInteger(IOHIDEventRef ev, const typeof(kEventFieldTable[0]) *f) {
     const uint8_t *p = EVT_DATA(ev) + f->off;
     switch (f->kind) {
@@ -1014,4 +1018,13 @@ CFArrayRef IOHIDEventCreateArrayOfEventsWithType(IOHIDEventRef e, IOHIDEventType
     CFMutableArrayRef a = CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
     if (a) CollectOfType(e, type, options, a);
     return a;
+}
+
+IOHIDEventRef IOHIDEventCreateProgressEvent(CFAllocatorRef a, uint64_t ts, uint32_t progressType, IOOptionBits options,
+                                            IOHIDFloat level) {
+    IOHIDEventRef e = Make(a, 18, ts, options | kOptAbsolute);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + 16, 4, progressType);
+    StoreLE(EVT_DATA(e) + 20, 4, (uint32_t)DoubleToI32(level));      /* the Mac stores the truncated integer, not IOFixed */
+    return e;
 }
