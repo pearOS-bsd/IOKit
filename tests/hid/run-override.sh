@@ -9,9 +9,19 @@ H="$(cd "$(dirname "$0")" && pwd)"; S="$H/../../src/hid"; O="${1:-${TMPDIR:-/tmp
 CC="${CC:-clang}"
 $CC -w -I"$S" -c "$S/IOHIDEvent.c" -o "$O/plain.o"
 nm -gU "$O/plain.o" | awk '$2=="T" {sub(/^_/, "", $3); print $3}' | sort > "$O/names.txt"
-sed 's/.*/#define & pear_&/' "$O/names.txt" > "$O/rename.h"
+# only the names this macOS's IOKit has (older macOS lacks some): the interpose table needs a replacee for each
+cat > "$O/have.c" <<'EOT'
+#include <dlfcn.h>
+#include <stdio.h>
+int main(int argc, char **argv) { void *h = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW);
+  char n[256]; while (scanf("%255s", n) == 1) if (dlsym(h, n)) puts(n); return 0; }
+EOT
+$CC -w -o "$O/have" "$O/have.c"
+"$O/have" < "$O/names.txt" > "$O/names-have.txt"; mv "$O/names.txt" "$O/names-all.txt"; mv "$O/names-have.txt" "$O/names.txt"
+sed 's/.*/#define & pear_&/' "$O/names-all.txt" > "$O/rename.h"
 { echo '#include <stdint.h>'
-  sed 's/.*/extern void pear_&(void); extern void &(void);/' "$O/names.txt"
+  sed 's/.*/extern void pear_&(void);/' "$O/names-all.txt"
+  sed 's/.*/extern void \&(void);/' "$O/names.txt"
   echo 'struct pear_tuple { const void *replacement; const void *replacee; };'
   echo '__attribute__((used, section("__DATA,__interpose"))) static const struct pear_tuple pear_table[] = {'
   sed 's/.*/    { (const void *)pear_&, (const void *)& },/' "$O/names.txt"
