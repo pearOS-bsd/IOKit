@@ -1,0 +1,154 @@
+// Differential transcript of the IOHIDEvent API.  Build twice and diff the output:
+//   Apple:  cc evdiff.c -framework IOKit -framework CoreFoundation -o evdiff-apple
+//   ours:   cc evdiff.c ../../src/hid/IOHIDEvent.c -I../../src/hid -framework CoreFoundation -o evdiff-ours
+// Everything printed is deterministic; doubles are printed with 3 decimals (ours stores fixed point
+// fields as IOFixed, see docs/IOHID-EVENT.md).
+#include <CoreFoundation/CoreFoundation.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+#include <math.h>
+typedef struct __IOHIDEvent *R;
+extern CFTypeID IOHIDEventGetTypeID(void);
+extern R IOHIDEventCreate(CFAllocatorRef, uint32_t, uint64_t, uint32_t);
+extern R IOHIDEventCreateCopy(CFAllocatorRef, R);
+extern R IOHIDEventCreateWithData(CFAllocatorRef, CFDataRef);
+extern CFDataRef IOHIDEventCreateData(CFAllocatorRef, R);
+extern CFIndex IOHIDEventGetDataLength(R);
+extern CFIndex IOHIDEventReadBytes(R, void *, CFIndex);
+extern uint32_t IOHIDEventGetType(R);
+extern uint64_t IOHIDEventGetTimeStamp(R);
+extern void IOHIDEventSetTimeStamp(R, uint64_t);
+extern uint64_t IOHIDEventGetSenderID(R);
+extern void IOHIDEventSetSenderID(R, uint64_t);
+extern uint32_t IOHIDEventGetEventFlags(R);
+extern void IOHIDEventSetEventFlags(R, uint32_t);
+extern uint8_t IOHIDEventGetPhase(R);
+extern void IOHIDEventSetPhase(R, uint8_t);
+extern Boolean IOHIDEventIsAbsolute(R);
+extern Boolean IOHIDEventIsRepeat(R);
+extern CFArrayRef IOHIDEventGetChildren(R);
+extern R IOHIDEventGetParent(R);
+extern Boolean IOHIDEventConformsTo(R, uint32_t);
+extern R IOHIDEventGetEvent(R, uint32_t);
+extern void IOHIDEventAppendEvent(R, R);
+extern void IOHIDEventRemoveEvent(R, R);
+extern CFStringRef IOHIDEventTypeGetName(uint32_t);
+extern const char *IOHIDEventGetTypeString(uint32_t);
+extern CFIndex IOHIDEventGetIntegerValue(R, uint32_t);
+extern void IOHIDEventSetIntegerValue(R, uint32_t, CFIndex);
+extern double IOHIDEventGetFloatValue(R, uint32_t);
+extern void IOHIDEventSetFloatValue(R, uint32_t, double);
+extern double IOHIDEventGetDoubleValue(R, uint32_t);
+extern void IOHIDEventSetDoubleValue(R, uint32_t, double);
+extern R IOHIDEventCreateKeyboardEvent(CFAllocatorRef, uint64_t, uint32_t, uint32_t, Boolean, uint32_t);
+extern R IOHIDEventCreateButtonEvent(CFAllocatorRef, uint64_t, uint32_t, uint32_t);
+extern R IOHIDEventCreateScrollEvent(CFAllocatorRef, uint64_t, double, double, double, uint32_t);
+extern R IOHIDEventCreateTranslationEvent(CFAllocatorRef, uint64_t, double, double, double, uint32_t);
+extern R IOHIDEventCreateRelativePointerEvent(CFAllocatorRef, uint64_t, double, double, double, uint32_t, uint32_t, uint32_t);
+extern R IOHIDEventCreateMouseEvent(CFAllocatorRef, uint64_t, double, double, double, uint32_t, uint32_t, uint32_t);
+extern R IOHIDEventCreateCollectionEvent(CFAllocatorRef, uint64_t, uint32_t);
+extern R IOHIDEventCreateLEDEvent(CFAllocatorRef, uint64_t, uint32_t, uint8_t, uint32_t, uint32_t);
+extern R IOHIDEventCreateVendorDefinedEvent(CFAllocatorRef, uint64_t, uint16_t, uint16_t, uint32_t, uint8_t *, CFIndex, uint32_t);
+extern R IOHIDEventCreateUnicodeEvent(CFAllocatorRef, uint64_t, uint8_t *, CFIndex, uint32_t, uint32_t);
+extern R IOHIDEventCreateUnicodeEventWithQuality(CFAllocatorRef, uint64_t, uint8_t *, CFIndex, uint32_t, double, uint32_t);
+extern R IOHIDEventCreateDigitizerEvent(CFAllocatorRef, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, double, double, double, double, double, Boolean, Boolean, uint32_t);
+
+static void hex(const char *tag, R e) {
+    CFDataRef d = e ? IOHIDEventCreateData(kCFAllocatorDefault, e) : NULL;
+    printf("%s: ", tag);
+    if (!d) { puts("(null)"); return; }
+    const uint8_t *p = CFDataGetBytePtr(d);
+    for (CFIndex i = 0; i < CFDataGetLength(d); i++) printf("%02x", p[i]);
+    printf(" len=%ld getlen=%ld\n", (long)CFDataGetLength(d), (long)IOHIDEventGetDataLength(e));
+    CFRelease(d);
+}
+static void info(const char *tag, R e) {
+    if (!e) { printf("%s: null\n", tag); return; }
+    CFArrayRef c = IOHIDEventGetChildren(e);
+    printf("%s: type=%u ts=%llu sender=%llu flags=%08x phase=%u abs=%d rep=%d children=%ld parent=%d\n", tag, IOHIDEventGetType(e),
+           (unsigned long long)IOHIDEventGetTimeStamp(e), (unsigned long long)IOHIDEventGetSenderID(e), IOHIDEventGetEventFlags(e),
+           IOHIDEventGetPhase(e), IOHIDEventIsAbsolute(e), IOHIDEventIsRepeat(e), c ? (long)CFArrayGetCount(c) : -1, IOHIDEventGetParent(e) != NULL);
+    hex(tag, e);
+}
+int main(void) {
+    printf("typeid-registered=%d\n", IOHIDEventGetTypeID() != 0);
+    for (uint32_t t = 0; t < 48; t++) {
+        CFStringRef n = IOHIDEventTypeGetName(t); char b[64] = "?"; if (n) CFStringGetCString(n, b, sizeof b, kCFStringEncodingUTF8);
+        const char *ts = IOHIDEventGetTypeString(t);
+        R e = IOHIDEventCreate(kCFAllocatorDefault, t, 77, 0);
+        printf("type %u name=%s cstr=%s create=%d\n", t, b, ts ? ts : "(null)", e != NULL);
+        if (e) { info("create", e); CFRelease(e); }
+    }
+    R e;
+    e = IOHIDEventCreateKeyboardEvent(0, 1000, 0x07, 0x04, 1, 0); info("kbd-a-down", e); CFRelease(e);
+    e = IOHIDEventCreateKeyboardEvent(0, 1001, 0x0c, 0xe9, 0, 0x10000); info("kbd-vol-up-rep", e);
+    printf("kbd fields: page=%ld usage=%ld down=%ld rep=%ld press=%ld\n", (long)IOHIDEventGetIntegerValue(e, (3<<16)|0), (long)IOHIDEventGetIntegerValue(e, (3<<16)|1), (long)IOHIDEventGetIntegerValue(e, (3<<16)|2), (long)IOHIDEventGetIntegerValue(e, (3<<16)|3), (long)IOHIDEventGetIntegerValue(e, (3<<16)|4)); CFRelease(e);
+    e = IOHIDEventCreateButtonEvent(0, 2000, 0x5, 0); info("button", e); CFRelease(e);
+    e = IOHIDEventCreateScrollEvent(0, 3000, 1.5, -2.25, 0.125, 0); info("scroll", e);
+    printf("scroll vals: %.3f %.3f %.3f\n", IOHIDEventGetFloatValue(e, (6<<16)|0), IOHIDEventGetFloatValue(e, (6<<16)|1), IOHIDEventGetFloatValue(e, (6<<16)|2)); CFRelease(e);
+    e = IOHIDEventCreateTranslationEvent(0, 3001, 10, -20.5, 3, 0); info("translation", e); CFRelease(e);
+    e = IOHIDEventCreateRelativePointerEvent(0, 4000, 3, -4, 0, 0x1, 0x0, 0); info("ptr-down", e);
+    for (long i = 0; e && IOHIDEventGetChildren(e) && i < CFArrayGetCount(IOHIDEventGetChildren(e)); i++) info("  child", (R)CFArrayGetValueAtIndex(IOHIDEventGetChildren(e), i));
+    printf("conformsTo button=%d pointer=%d kbd=%d\n", IOHIDEventConformsTo(e, 2), IOHIDEventConformsTo(e, 17), IOHIDEventConformsTo(e, 3));
+    R b = IOHIDEventGetEvent(e, 2); printf("GetEvent(button)=%d parentIsE=%d\n", b != NULL, b && IOHIDEventGetParent(b) == e);
+    R cp = IOHIDEventCreateCopy(0, e); info("copy", cp); CFRelease(cp);
+    CFDataRef d = IOHIDEventCreateData(0, e); R w = IOHIDEventCreateWithData(0, d); info("withdata", w); CFRelease(w); CFRelease(d);
+    IOHIDEventSetSenderID(e, 0xabcdef); printf("sender prop: %llx %llx\n", (unsigned long long)IOHIDEventGetSenderID(e), b ? (unsigned long long)IOHIDEventGetSenderID(b) : 0);
+    if (b) { IOHIDEventRemoveEvent(e, b); printf("after remove: children=%ld conformsButton=%d parent=%d\n", IOHIDEventGetChildren(e) ? (long)CFArrayGetCount(IOHIDEventGetChildren(e)) : -1, IOHIDEventConformsTo(e, 2), IOHIDEventGetParent(b) != NULL); }
+    CFRelease(e);
+    e = IOHIDEventCreateRelativePointerEvent(0, 4001, 0, 0, 0, 0x6, 0x3, 0); info("ptr-multi", e);
+    for (long i = 0; e && IOHIDEventGetChildren(e) && i < CFArrayGetCount(IOHIDEventGetChildren(e)); i++) info("  child", (R)CFArrayGetValueAtIndex(IOHIDEventGetChildren(e), i));
+    CFRelease(e);
+    e = IOHIDEventCreateMouseEvent(0, 4002, 1, 1, 0, 0, 0, 0); info("mouse", e); CFRelease(e);
+    e = IOHIDEventCreateCollectionEvent(0, 5000, 0); info("collection", e);
+    R k = IOHIDEventCreateKeyboardEvent(0, 5001, 7, 0x2c, 1, 0); IOHIDEventAppendEvent(e, k); CFRelease(k);
+    R k2 = IOHIDEventCreateLEDEvent(0, 5002, 0, 2, 1, 0); IOHIDEventAppendEvent(e, k2); info("led", k2); CFRelease(k2);
+    info("collection+2", e);
+    printf("conformsTo kbd=%d led=%d scroll=%d\n", IOHIDEventConformsTo(e, 3), IOHIDEventConformsTo(e, 26), IOHIDEventConformsTo(e, 6));
+    CFDataRef cd = IOHIDEventCreateData(0, e); R cw = IOHIDEventCreateWithData(0, cd); info("coll-withdata", cw); CFRelease(cw); CFRelease(cd);
+    CFRelease(e);
+    e = IOHIDEventCreateLEDEvent(0, 5100, 0x4, 3, 0, 0); info("led-mask", e); CFRelease(e);
+    e = IOHIDEventCreateLEDEvent(0, 5101, 0, 3, 0, 0); info("led-off", e); CFRelease(e);
+    uint8_t vd[5] = {1, 2, 3, 4, 5};
+    e = IOHIDEventCreateVendorDefinedEvent(0, 6000, 0xff00, 0x23, 7, vd, 5, 0); info("vendor", e); CFRelease(e);
+    uint8_t un[4] = {0x41, 0, 0x42, 0};
+    e = IOHIDEventCreateUnicodeEvent(0, 6100, un, 4, 1, 0); info("unicode", e); CFRelease(e);
+    e = IOHIDEventCreateUnicodeEventWithQuality(0, 6101, un, 4, 2, 0.5, 0); info("unicode-q", e); CFRelease(e);
+    e = IOHIDEventCreateDigitizerEvent(0, 7000, 2, 1, 2, 0x3, 0x1, 0.25, 0.5, 0.0, 0.75, 0.125, 1, 1, 0); info("digitizer", e);
+    printf("digitizer vals: x=%.3f y=%.3f press=%.3f aux=%.3f range=%ld touch=%ld\n", IOHIDEventGetFloatValue(e, (11<<16)|0), IOHIDEventGetFloatValue(e, (11<<16)|1), IOHIDEventGetFloatValue(e, (11<<16)|10), IOHIDEventGetFloatValue(e, (11<<16)|11), (long)IOHIDEventGetIntegerValue(e, (11<<16)|8), (long)IOHIDEventGetIntegerValue(e, (11<<16)|9));
+    R f = IOHIDEventCreateDigitizerEvent(0, 7001, 2, 2, 3, 0x2, 0x0, 0.5, 0.5, 0.0, 0.5, 0.0, 1, 0, 0); IOHIDEventAppendEvent(e, f); info("digitizer-child", f); CFRelease(f);
+    info("digitizer+child", e); printf("digitizer parent childEventMask=%ld eventMask=%ld\n", (long)IOHIDEventGetIntegerValue(e, (11<<16)|24), (long)IOHIDEventGetIntegerValue(e, (11<<16)|7));
+    CFRelease(e);
+    // flags, phase, timestamp
+    e = IOHIDEventCreate(0, 3, 10, 0x01000000); info("flags0", e);
+    IOHIDEventSetPhase(e, 0x42); IOHIDEventSetEventFlags(e, IOHIDEventGetEventFlags(e) | 0x10000); IOHIDEventSetTimeStamp(e, 99); info("flags1", e); CFRelease(e);
+    // field round trips
+    static const long iv[] = {-1, 0, 1, 0x5a, 70000, -70000};
+    static const double dv[] = {0.5, -1.5, 123.456, 1000000.25, 0.0};
+    for (uint32_t t = 0; t < 44; t++) {
+        for (int i = 0; i < 40; i++) {
+            uint32_t field = (t << 16) | i;
+            R x = IOHIDEventCreate(0, t, 1, 0); if (!x) break;
+            if (i == 0) hex("probe-zero", x);
+            CFRelease(x);
+            for (unsigned k = 0; k < sizeof iv / sizeof *iv; k++) {
+                x = IOHIDEventCreate(0, t, 1, 0);
+                IOHIDEventSetIntegerValue(x, field, iv[k]);
+                CFDataRef dd = IOHIDEventCreateData(0, x); const uint8_t *p = CFDataGetBytePtr(dd);
+                uint32_t h = 2166136261u; for (CFIndex q = 0; q < CFDataGetLength(dd); q++) h = (h ^ p[q]) * 16777619u;
+                printf("seti %u.%d %ld -> geti=%ld getd=%.3f hash=%08x\n", t, i, iv[k], (long)IOHIDEventGetIntegerValue(x, field), IOHIDEventGetDoubleValue(x, field), h);
+                CFRelease(dd); CFRelease(x);
+            }
+            for (unsigned k = 0; k < sizeof dv / sizeof *dv; k++) {
+                x = IOHIDEventCreate(0, t, 1, 0);
+                IOHIDEventSetDoubleValue(x, field, dv[k]);
+                CFDataRef dd = IOHIDEventCreateData(0, x); const uint8_t *p = CFDataGetBytePtr(dd);
+                uint32_t h = 2166136261u; for (CFIndex q = 0; q < CFDataGetLength(dd); q++) h = (h ^ p[q]) * 16777619u;
+                printf("setd %u.%d %.3f -> geti=%ld getd=%.3f getf=%.3f hash=%08x\n", t, i, dv[k], (long)IOHIDEventGetIntegerValue(x, field), IOHIDEventGetDoubleValue(x, field), IOHIDEventGetFloatValue(x, field), h);
+                CFRelease(dd); CFRelease(x);
+            }
+        }
+    }
+    return 0;
+}
