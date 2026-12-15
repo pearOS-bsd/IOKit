@@ -81,6 +81,23 @@ extern P3 IOHIDEventGetPosition(R);
 extern P3 IOHIDEventGetPositionWithOptions(R, uint32_t);
 extern void IOHIDEventSetPosition(R, P3);
 extern void IOHIDEventSetPositionWithOptions(R, uint32_t, P3);
+extern CFIndex IOHIDEventGetAttributeDataLength(R);
+extern void *IOHIDEventGetAttributeDataPtr(R);
+extern void IOHIDEventGetAttributeData(R, void *, size_t);
+extern void IOHIDEventSetAttributeData(R, void *, size_t);
+extern void IOHIDEventGetIntegerMultiple(R, const uint32_t *, CFIndex *, CFIndex);
+extern void IOHIDEventSetIntegerMultiple(R, const uint32_t *, const CFIndex *, CFIndex);
+extern void IOHIDEventGetFloatMultiple(R, const uint32_t *, double *, CFIndex);
+extern void IOHIDEventSetFloatMultiple(R, const uint32_t *, const double *, CFIndex);
+extern void IOHIDEventSetDoubleMultiple(R, const uint32_t *, const double *, CFIndex);
+extern void IOHIDEventGetUInt64Multiple(R, const uint32_t *, uint64_t *, CFIndex);
+extern void IOHIDEventSetUInt64Multiple(R, const uint32_t *, const uint64_t *, CFIndex);
+extern void IOHIDEventGetIntegerMultipleWithOptions(R, const uint32_t *, CFIndex *, CFIndex, uint32_t);
+extern CFArrayRef IOHIDEventCreateArrayOfEventsWithType(R, uint32_t, uint32_t);
+extern uint32_t IOHIDEventGetTimeStampType(R);
+extern uint64_t IOHIDEventGetTimeStampOfType(R, uint32_t);
+extern void IOHIDEventSetTimeStampOfType(R, uint64_t, uint32_t);
+extern uint64_t IOHIDEventGetLatency(R, uint32_t);
 static void hex(const char *tag, R e) {
     CFDataRef d = e ? IOHIDEventCreateData(kCFAllocatorDefault, e) : NULL;
     printf("%s: ", tag);
@@ -184,6 +201,26 @@ int main(void) {
       R cc = IOHIDEventCreateCollectionEvent(0, 9115, 0); R dz = IOHIDEventCreateDigitizerEvent(0, 9116, 2, 1, 2, 3, 0, 0.5, 0.25, 0.125, 0, 0, 1, 1, 0); IOHIDEventAppendEvent(cc, dz);
       p = IOHIDEventGetPositionWithOptions(cc, 0); printf("pos collection(0) %.3f %.3f %.3f\n", p.x, p.y, p.z); p = IOHIDEventGetPositionWithOptions(cc, 0x1); printf("pos collection(1) %.3f %.3f %.3f\n", p.x, p.y, p.z);
       CFRelease(cc); CFRelease(dz); CFRelease(pc); }
+    { e = IOHIDEventCreateKeyboardEvent(0, 9200, 7, 4, 1, 0); uint8_t ad[5] = {9, 8, 7, 6, 5}; IOHIDEventSetAttributeData(e, ad, 5);
+      printf("attr len=%ld\n", (long)IOHIDEventGetAttributeDataLength(e)); uint8_t back[8] = {0}; IOHIDEventGetAttributeData(e, back, 8); for (int i = 0; i < 8; i++) printf("%02x", back[i]); puts("");
+      info("with-attr", e); CFDataRef d2 = IOHIDEventCreateData(0, e); R w2 = IOHIDEventCreateWithData(0, d2); info("with-attr-roundtrip", w2); printf("attr after roundtrip len=%ld\n", (long)IOHIDEventGetAttributeDataLength(w2)); CFRelease(w2); CFRelease(d2);
+      IOHIDEventSetAttributeData(e, NULL, 0); printf("attr cleared len=%ld\n", (long)IOHIDEventGetAttributeDataLength(e)); CFRelease(e); }
+    { e = IOHIDEventCreateTranslationEvent(0, 9201, 1, 2, 3, 0); uint32_t fl[3] = {(4 << 16) | 0, (4 << 16) | 1, (4 << 16) | 2}; CFIndex iv3[3] = {7, 8, 9}, ov[3]; double dv3[3] = {1.5, 2.5, 3.5}, od[3]; uint64_t uv[3] = {11, 12, 13}, ou[3];
+      IOHIDEventSetIntegerMultiple(e, fl, iv3, 3); IOHIDEventGetIntegerMultiple(e, fl, ov, 3); printf("multi int %ld %ld %ld\n", (long)ov[0], (long)ov[1], (long)ov[2]);
+      IOHIDEventSetFloatMultiple(e, fl, dv3, 3); IOHIDEventGetFloatMultiple(e, fl, od, 3); printf("multi float %.3f %.3f %.3f\n", od[0], od[1], od[2]);
+      IOHIDEventSetDoubleMultiple(e, fl, dv3, 3); IOHIDEventSetUInt64Multiple(e, fl, uv, 3); IOHIDEventGetUInt64Multiple(e, fl, ou, 3); printf("multi u64 %llu %llu %llu\n", ou[0], ou[1], ou[2]);
+      IOHIDEventGetIntegerMultipleWithOptions(e, fl, ov, 3, 0xf0000000); printf("multi int opts %ld %ld %ld\n", (long)ov[0], (long)ov[1], (long)ov[2]); CFRelease(e); }
+    { R c = IOHIDEventCreateCollectionEvent(0, 9202, 0); R k1 = IOHIDEventCreateKeyboardEvent(0, 9203, 7, 4, 1, 0); R k2 = IOHIDEventCreateKeyboardEvent(0, 9204, 7, 5, 1, 0x10000); R l1 = IOHIDEventCreateLEDEvent(0, 9205, 1, 1, 1, 0);
+      IOHIDEventAppendEvent(c, k1); IOHIDEventAppendEvent(c, l1); IOHIDEventAppendEvent(c, k2);
+      CFArrayRef a1 = IOHIDEventCreateArrayOfEventsWithType(c, 3, 0xf0000000); printf("array kbd(all)=%ld\n", a1 ? (long)CFArrayGetCount(a1) : -1);
+      CFArrayRef a2 = IOHIDEventCreateArrayOfEventsWithType(c, 3, 0x10000); printf("array kbd(repeat)=%ld\n", a2 ? (long)CFArrayGetCount(a2) : -1);
+      CFArrayRef a3 = IOHIDEventCreateArrayOfEventsWithType(c, 6, 0xf0000000); printf("array scroll=%ld\n", a3 ? (long)CFArrayGetCount(a3) : -1);
+      CFArrayRef a4 = IOHIDEventCreateArrayOfEventsWithType(c, 37, 0xf0000000); printf("array collection=%ld\n", a4 ? (long)CFArrayGetCount(a4) : -1);
+      CFArrayRef a5 = IOHIDEventCreateArrayOfEventsWithType(c, 3, 0); printf("array kbd(0)=%ld\n", a5 ? (long)CFArrayGetCount(a5) : -1);
+      CFRelease(c); CFRelease(k1); CFRelease(k2); CFRelease(l1); }
+    { e = IOHIDEventCreateKeyboardEvent(0, 123456789, 7, 4, 1, 0); printf("tstype=%u ts0=%llu ts2=%llu\n", IOHIDEventGetTimeStampType(e), (unsigned long long)IOHIDEventGetTimeStampOfType(e, 0), (unsigned long long)IOHIDEventGetTimeStampOfType(e, 2));
+      IOHIDEventSetTimeStampOfType(e, 5000, 0); printf("set type0: tstype=%u ts=%llu\n", IOHIDEventGetTimeStampType(e), (unsigned long long)IOHIDEventGetTimeStamp(e));
+      printf("latency in the past >0: %d, scale ratio ok: %d\n", IOHIDEventGetLatency(e, 1000) > 0, IOHIDEventGetLatency(e, 1000) / 1000 <= IOHIDEventGetLatency(e, 1000000) + 2); CFRelease(e); }
     // flags, phase, timestamp
     e = IOHIDEventCreate(0, 3, 10, 0x01000000); info("flags0", e);
     IOHIDEventSetPhase(e, 0x42); IOHIDEventSetEventFlags(e, IOHIDEventGetEventFlags(e) | 0x10000); IOHIDEventSetTimeStamp(e, 99); info("flags1", e); CFRelease(e);

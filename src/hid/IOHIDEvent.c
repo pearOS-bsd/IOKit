@@ -22,6 +22,7 @@ typedef uint32_t IOHIDEventType;
 typedef uint32_t IOHIDEventField;
 typedef uint32_t IOOptionBits;
 typedef double IOHIDFloat;
+void IOHIDEventSetAttributeData(struct __IOHIDEvent *e, void *data, size_t length);
 
 enum {
     kEvtNull = 0, kEvtVendorDefined = 1, kEvtButton = 2, kEvtKeyboard = 3, kEvtTranslation = 4,
@@ -56,6 +57,9 @@ struct __IOHIDEvent {
     CFMutableArrayRef children;
     struct __IOHIDEvent *parent;
     uint32_t datalen;
+    void *attrData;             /* attribute data (queue element attributes), length rounded up to 4 */
+    uint32_t attrLen;
+    uint8_t tsContinuous;       /* the time stamp is in continuous time */
     uint32_t createOptions;     /* options at creation: the queue element keeps them
                                  * when the event flags are changed later */
     uint32_t shadowValid;       /* bit n: shadow[n] holds the exact value of the n-th IOFixed field (the Mac
@@ -85,6 +89,8 @@ static void EventFinalize(CFTypeRef cf) {
         CFRelease(e->children);
         e->children = NULL;
     }
+    free(e->attrData);
+    e->attrData = NULL;
 }
 static CFStringRef EventCopyDebugDesc(CFTypeRef cf);
 static void EventRegister(void) {
@@ -339,8 +345,42 @@ void IOHIDEventSetFloatValue(IOHIDEventRef e, IOHIDEventField f, IOHIDFloat v) {
 /* ---- plain accessors ----------------------------------------------------------------------- */
 
 IOHIDEventType IOHIDEventGetType(IOHIDEventRef e) { return EVT_TYPE(e); }
-uint64_t IOHIDEventGetTimeStamp(IOHIDEventRef e) { return e->timeStamp; }
-void IOHIDEventSetTimeStamp(IOHIDEventRef e, uint64_t ts) { e->timeStamp = ts; }
+extern uint64_t mach_absolute_time(void);
+extern uint64_t mach_continuous_time(void);
+uint64_t IOHIDEventGetTimeStamp(IOHIDEventRef e) {
+    uint64_t t = e->timeStamp;
+    if (e->tsContinuous) {          /* stored in continuous time: convert to absolute */
+        uint64_t d = mach_continuous_time() - mach_absolute_time();
+        if (t < d) return 0;
+        t -= d;
+    }
+    return t;
+}
+void IOHIDEventSetTimeStamp(IOHIDEventRef e, uint64_t ts) { e->timeStamp = ts; e->tsContinuous = 0; }
+uint32_t IOHIDEventGetTimeStampType(IOHIDEventRef e) { return e->tsContinuous; }
+uint64_t IOHIDEventGetTimeStampOfType(IOHIDEventRef e, uint32_t type) {
+    if (type == 0) return IOHIDEventGetTimeStamp(e);
+    uint64_t t = e->timeStamp;
+    if (type == 1) {                /* continuous */
+        if (!e->tsContinuous) t += mach_continuous_time() - mach_absolute_time();
+        return t;
+    }
+    if (type == 2 && !e->tsContinuous) return IOHIDEventGetTimeStamp(e);
+    return t;
+}
+void IOHIDEventSetTimeStampOfType(IOHIDEventRef e, uint64_t ts, uint32_t type) {
+    e->timeStamp = ts;
+    if (type == 1) e->tsContinuous = 1; else if (type == 0) e->tsContinuous = 0;
+}
+/* ticks since the event time stamp in units of `scale` nanoseconds (kMicrosecondScale 1000 ...); 0 if in the future */
+extern int mach_timebase_info(void *);
+uint64_t IOHIDEventGetLatency(IOHIDEventRef e, uint32_t scale) {
+    struct { uint32_t numer, denom; } tb = { 1, 1 };
+    mach_timebase_info(&tb);
+    uint64_t now = mach_absolute_time(), t = IOHIDEventGetTimeStamp(e);
+    if (now < t || !scale) return 0;
+    return (now - t) * tb.numer / tb.denom / scale;
+}
 uint64_t IOHIDEventGetSenderID(IOHIDEventRef e) { return e->senderID; }
 void IOHIDEventSetSenderID(IOHIDEventRef e, uint64_t id) {
     e->senderID = id;
@@ -500,7 +540,7 @@ static uint8_t *WireWrite(IOHIDEventRef e, uint8_t *out) {
     }
     return out;
 }
-CFIndex IOHIDEventGetDataLength(IOHIDEventRef e) { return QE_HDR + (CFIndex)WireLength(e); }
+CFIndex IOHIDEventGetDataLength(IOHIDEventRef e) { return QE_HDR + (CFIndex)e->attrLen + (CFIndex)WireLength(e); }
 
 CFIndex IOHIDEventReadBytes(IOHIDEventRef e, void *bytes, CFIndex length) {
     CFIndex need = IOHIDEventGetDataLength(e);
@@ -512,7 +552,9 @@ CFIndex IOHIDEventReadBytes(IOHIDEventRef e, void *bytes, CFIndex length) {
     memcpy(p + 16, &e->createOptions, 4);        /* the options the event was created with */
     uint32_t cnt = WireCount(e);
     memcpy(p + 24, &cnt, 4);
-    WireWrite(e, p + QE_HDR);
+    memcpy(p + 20, &e->attrLen, 4);               /* attribute data sits between the header and the events */
+    if (e->attrLen && e->attrData) memcpy(p + QE_HDR, e->attrData, e->attrLen);
+    WireWrite(e, p + QE_HDR + e->attrLen);
     return need;
 }
 CFDataRef IOHIDEventCreateData(CFAllocatorRef allocator, IOHIDEventRef e) {
@@ -534,7 +576,9 @@ static uint32_t WireEventLength(const uint8_t *p, uint32_t avail) {
 IOHIDEventRef IOHIDEventCreateWithBytes(CFAllocatorRef allocator, const uint8_t *bytes, CFIndex length) {
     if (!bytes || length < QE_HDR + 16) return NULL;
     uint32_t count; memcpy(&count, bytes + 24, 4);
-    const uint8_t *p = bytes + QE_HDR; uint32_t avail = (uint32_t)length - QE_HDR;
+    uint32_t alen; memcpy(&alen, bytes + 20, 4);
+    if (alen > (uint32_t)length - QE_HDR - 16) return NULL;
+    const uint8_t *p = bytes + QE_HDR + alen; uint32_t avail = (uint32_t)length - QE_HDR - alen;
     IOHIDEventRef root = NULL, stack[16] = {0};
     uint64_t ts, sender; memcpy(&ts, bytes, 8); memcpy(&sender, bytes + 8, 8);
     for (uint32_t i = 0; i < count; i++) {
@@ -548,7 +592,7 @@ IOHIDEventRef IOHIDEventCreateWithBytes(CFAllocatorRef allocator, const uint8_t 
         memcpy(&e->createOptions, bytes + 16, 4);
         e->senderID = sender;
         uint8_t depth = p[12] < 15 ? p[12] : 15;
-        if (i == 0) root = e;
+        if (i == 0) { root = e; if (alen) IOHIDEventSetAttributeData(e, (void *)(bytes + QE_HDR), alen); }
         else if (depth > 0 && stack[depth - 1]) { IOHIDEventAppendEvent(stack[depth - 1], e); CFRelease(e); }
         else { CFRelease(e); break; }
         stack[depth] = e;
@@ -864,6 +908,7 @@ IOHIDEventRef IOHIDEventCreateCollectionEventWithUsage(CFAllocatorRef a, uint64_
 }
 
 typedef struct { double x, y, z; } IOHIDPoint3;
+void IOHIDEventSetAttributeData(IOHIDEventRef e, void *data, size_t length);
 IOHIDPoint3 IOHIDEventGetPositionWithOptions(IOHIDEventRef event, IOOptionBits options) {
     IOHIDPoint3 p = { 0, 0, 0 };
     uint32_t t = EVT_TYPE(event);
@@ -888,3 +933,80 @@ void IOHIDEventSetPositionWithOptions(IOHIDEventRef event, IOOptionBits options,
     }
 }
 void IOHIDEventSetPosition(IOHIDEventRef event, IOHIDPoint3 p) { IOHIDEventSetPositionWithOptions(event, 0xf0000000, p); }
+
+/* ---- attribute data, multiple field access, arrays ---------------------------------------- */
+
+CFIndex IOHIDEventGetAttributeDataLength(IOHIDEventRef e) { return e->attrLen; }
+void *IOHIDEventGetAttributeDataPtr(IOHIDEventRef e) { return e->attrData; }
+void IOHIDEventGetAttributeData(IOHIDEventRef e, void *buffer, size_t length) {
+    if ((long)e->attrLen <= (long)length) length = e->attrLen;
+    memmove(buffer, e->attrData, length);
+}
+void IOHIDEventSetAttributeData(IOHIDEventRef e, void *data, size_t length) {
+    if (e->attrData) { free(e->attrData); e->attrData = NULL; e->attrLen = 0; }
+    if (length && data) {
+        size_t padded = (length & ~(size_t)3) == length ? length : (length & ~(size_t)3) + 4;
+        e->attrData = calloc(1, padded);
+        if (e->attrData) { memmove(e->attrData, data, length); e->attrLen = (uint32_t)padded; }
+    }
+}
+
+void IOHIDEventGetIntegerMultiple(IOHIDEventRef e, const IOHIDEventField *fields, CFIndex *values, CFIndex count) {
+    for (CFIndex i = 0; i < count; i++) values[i] = IOHIDEventGetIntegerValueWithOptions(e, fields[i], 0);
+}
+void IOHIDEventSetIntegerMultiple(IOHIDEventRef e, const IOHIDEventField *fields, const CFIndex *values, CFIndex count) {
+    for (CFIndex i = 0; i < count; i++) IOHIDEventSetIntegerValueWithOptions(e, fields[i], values[i], 0);
+}
+void IOHIDEventGetIntegerMultipleWithOptions(IOHIDEventRef e, const IOHIDEventField *fields, CFIndex *values, CFIndex count, IOOptionBits options) {
+    for (CFIndex i = 0; i < count; i++) values[i] = IOHIDEventGetIntegerValueWithOptions(e, fields[i], options);
+}
+void IOHIDEventSetIntegerMultipleWithOptions(IOHIDEventRef e, const IOHIDEventField *fields, const CFIndex *values, CFIndex count, IOOptionBits options) {
+    for (CFIndex i = 0; i < count; i++) IOHIDEventSetIntegerValueWithOptions(e, fields[i], values[i], options);
+}
+void IOHIDEventGetFloatMultiple(IOHIDEventRef e, const IOHIDEventField *fields, IOHIDFloat *values, CFIndex count) {
+    for (CFIndex i = 0; i < count; i++) values[i] = IOHIDEventGetDoubleValueWithOptions(e, fields[i], 0);
+}
+void IOHIDEventSetFloatMultiple(IOHIDEventRef e, const IOHIDEventField *fields, const IOHIDFloat *values, CFIndex count) {
+    for (CFIndex i = 0; i < count; i++) IOHIDEventSetDoubleValueWithOptions(e, fields[i], values[i], 0);
+}
+void IOHIDEventGetFloatMultipleWithOptions(IOHIDEventRef e, const IOHIDEventField *fields, IOHIDFloat *values, CFIndex count, IOOptionBits options) {
+    for (CFIndex i = 0; i < count; i++) values[i] = IOHIDEventGetDoubleValueWithOptions(e, fields[i], options);
+}
+void IOHIDEventSetFloatMultipleWithOptions(IOHIDEventRef e, const IOHIDEventField *fields, const IOHIDFloat *values, CFIndex count, IOOptionBits options) {
+    for (CFIndex i = 0; i < count; i++) IOHIDEventSetDoubleValueWithOptions(e, fields[i], values[i], options);
+}
+void IOHIDEventSetDoubleMultiple(IOHIDEventRef e, const IOHIDEventField *fields, const double *values, CFIndex count) {
+    for (CFIndex i = 0; i < count; i++) IOHIDEventSetDoubleValueWithOptions(e, fields[i], values[i], 0);
+}
+void IOHIDEventSetDoubleMultipleWithOptions(IOHIDEventRef e, const IOHIDEventField *fields, const double *values, CFIndex count, IOOptionBits options) {
+    for (CFIndex i = 0; i < count; i++) IOHIDEventSetDoubleValueWithOptions(e, fields[i], values[i], options);
+}
+void IOHIDEventGetUInt64Multiple(IOHIDEventRef e, const IOHIDEventField *fields, uint64_t *values, CFIndex count) {
+    for (CFIndex i = 0; i < count; i++) values[i] = IOHIDEventGetUInt64ValueWithOptions(e, fields[i], 0);
+}
+void IOHIDEventSetUInt64Multiple(IOHIDEventRef e, const IOHIDEventField *fields, const uint64_t *values, CFIndex count) {
+    for (CFIndex i = 0; i < count; i++) IOHIDEventSetUInt64ValueWithOptions(e, fields[i], values[i], 0);
+}
+void IOHIDEventGetUInt64MultipleWithOptions(IOHIDEventRef e, const IOHIDEventField *fields, uint64_t *values, CFIndex count, IOOptionBits options) {
+    for (CFIndex i = 0; i < count; i++) values[i] = IOHIDEventGetUInt64ValueWithOptions(e, fields[i], options);
+}
+void IOHIDEventSetUInt64MultipleWithOptions(IOHIDEventRef e, const IOHIDEventField *fields, const uint64_t *values, CFIndex count, IOOptionBits options) {
+    for (CFIndex i = 0; i < count; i++) IOHIDEventSetUInt64ValueWithOptions(e, fields[i], values[i], options);
+}
+
+static void CollectOfType(IOHIDEventRef e, uint32_t type, IOOptionBits options, CFMutableArrayRef out) {
+    if (EVT_TYPE(e) == type) {
+        uint32_t flags = EVT_OPTIONS(e);
+        if (options >= 0x10000000 || (flags & options) != 0 || (flags == 0 && options == 0)) CFArrayAppendValue(out, e);
+    }
+    if (e->children) {
+        CFIndex n = CFArrayGetCount(e->children);
+        for (CFIndex i = 0; i < n; i++) CollectOfType((IOHIDEventRef)CFArrayGetValueAtIndex(e->children, i), type, options, out);
+    }
+}
+CFArrayRef IOHIDEventCreateArrayOfEventsWithType(IOHIDEventRef e, IOHIDEventType type, IOOptionBits options) {
+    if (!((e->typeMask >> (type & 63)) & 1)) return NULL;
+    CFMutableArrayRef a = CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
+    if (a) CollectOfType(e, type, options, a);
+    return a;
+}
