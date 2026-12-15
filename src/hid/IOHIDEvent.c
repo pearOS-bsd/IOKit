@@ -675,3 +675,62 @@ IOHIDEventRef IOHIDEventCreateDigitizerEvent(CFAllocatorRef a, uint64_t ts, uint
     IOHIDEventSetDoubleValue(e, F(kEvtDigitizer, 12), barrelPressure);
     return e;
 }
+
+IOHIDEventRef IOHIDEventCreateRotationEvent(CFAllocatorRef a, uint64_t ts, IOHIDFloat x, IOHIDFloat y, IOHIDFloat z,
+                                            IOOptionBits options) {
+    IOHIDEventRef e = Make(a, 5, ts, options);
+    if (e) SetAxis(e, x, y, z);
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateScaleEvent(CFAllocatorRef a, uint64_t ts, IOHIDFloat x, IOHIDFloat y, IOHIDFloat z,
+                                         IOOptionBits options) {
+    IOHIDEventRef e = Make(a, 7, ts, options);
+    if (e) SetAxis(e, x, y, z);
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateVelocityEvent(CFAllocatorRef a, uint64_t ts, IOHIDFloat x, IOHIDFloat y, IOHIDFloat z,
+                                            IOOptionBits options) {
+    IOHIDEventRef e = Make(a, 9, ts, options);
+    if (e) SetAxis(e, x, y, z);
+    return e;
+}
+
+/* scroll momentum lives in two bit groups of the event flags */
+uint32_t IOHIDEventGetScrollMomentum(IOHIDEventRef e) {
+    uint32_t f = EVT_OPTIONS(e);
+    return ((f >> 6) & 0x18) | ((f >> 28) & 7);
+}
+void IOHIDEventSetScrollMomentum(IOHIDEventRef e, int32_t v) {
+    EVT_OPTIONS(e) = (((uint32_t)v << 6 | (uint32_t)v << 28) & 0x70000600u) | (EVT_OPTIONS(e) & 0x8ffff9ffu);
+}
+
+Boolean IOHIDEventConformsToWithOptions(IOHIDEventRef e, IOHIDEventType type, IOOptionBits options) {
+    Boolean r = (e->typeMask >> (type & 63)) & 1;
+    if (options < 0x10000000 && r) r = IOHIDEventGetEventWithOptions(e, type, options) != NULL;
+    return r;
+}
+
+uint64_t IOHIDEventGetUInt64ValueWithOptions(IOHIDEventRef event, IOHIDEventField field, IOOptionBits options) {
+    const FieldRow *f; IOHIDEventRef ev = ResolveField(event, field, options, &f);
+    if (ev && !f) return (uint64_t)EstimatedMaskGet(ev);
+    return ev ? (uint64_t)FieldGetInteger(ev, f) : 0;
+}
+uint64_t IOHIDEventGetUInt64Value(IOHIDEventRef e, IOHIDEventField f) { return IOHIDEventGetUInt64ValueWithOptions(e, f, 0xf0000000); }
+void IOHIDEventSetUInt64ValueWithOptions(IOHIDEventRef event, IOHIDEventField field, uint64_t value, IOOptionBits options) {
+    IOHIDEventSetIntegerValueWithOptions(event, field, (CFIndex)value, options);
+}
+void IOHIDEventSetUInt64Value(IOHIDEventRef e, IOHIDEventField f, uint64_t v) { IOHIDEventSetUInt64ValueWithOptions(e, f, v, 0xf0000000); }
+
+/* payload of the variable length events: vendor defined (field 1.4) and unicode (30.3) */
+uint8_t *IOHIDEventGetDataValueWithOptions(IOHIDEventRef event, IOHIDEventField field, IOOptionBits options) {
+    uint32_t type = (field >> 16) & 0xffff, index = field & 0xffff;
+    if (!((type == kEvtVendorDefined && index == 4) || (type == kEvtUnicode && index == 3))) return NULL;
+    IOHIDEventRef ev = IOHIDEventGetEventWithOptions(event, type, options);
+    return ev && ev->datalen >= 28 ? EVT_DATA(ev) + 28 : NULL;
+}
+uint8_t *IOHIDEventGetDataValue(IOHIDEventRef e, IOHIDEventField f) { return IOHIDEventGetDataValueWithOptions(e, f, 0); }
+void IOHIDEventGetVendorDefinedData(IOHIDEventRef event, uint8_t **data, CFIndex *length) {
+    IOHIDEventRef ev = IOHIDEventGetEventWithOptions(event, kEvtVendorDefined, 0xf0000000);
+    if (data) *data = ev && ev->datalen >= 28 ? EVT_DATA(ev) + 28 : NULL;
+    if (length) *length = ev && ev->datalen >= 28 ? (CFIndex)EVT_U32(ev, 24) : 0;
+}

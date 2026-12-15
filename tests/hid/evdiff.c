@@ -54,6 +54,16 @@ extern R IOHIDEventCreateUnicodeEvent(CFAllocatorRef, uint64_t, uint8_t *, CFInd
 extern R IOHIDEventCreateUnicodeEventWithQuality(CFAllocatorRef, uint64_t, uint8_t *, CFIndex, uint32_t, double, uint32_t);
 extern R IOHIDEventCreateDigitizerEvent(CFAllocatorRef, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, double, double, double, double, double, Boolean, Boolean, uint32_t);
 
+extern uint32_t IOHIDEventGetScrollMomentum(R);
+extern void IOHIDEventSetScrollMomentum(R, int);
+extern uint64_t IOHIDEventGetUInt64Value(R, uint32_t);
+extern void IOHIDEventSetUInt64Value(R, uint32_t, uint64_t);
+extern Boolean IOHIDEventConformsToWithOptions(R, uint32_t, uint32_t);
+extern uint8_t *IOHIDEventGetDataValue(R, uint32_t);
+extern void IOHIDEventGetVendorDefinedData(R, uint8_t **, CFIndex *);
+extern R IOHIDEventCreateRotationEvent(CFAllocatorRef, uint64_t, double, double, double, uint32_t);
+extern R IOHIDEventCreateScaleEvent(CFAllocatorRef, uint64_t, double, double, double, uint32_t);
+extern R IOHIDEventCreateVelocityEvent(CFAllocatorRef, uint64_t, double, double, double, uint32_t);
 static void hex(const char *tag, R e) {
     CFDataRef d = e ? IOHIDEventCreateData(kCFAllocatorDefault, e) : NULL;
     printf("%s: ", tag);
@@ -120,6 +130,21 @@ int main(void) {
     R f = IOHIDEventCreateDigitizerEvent(0, 7001, 2, 2, 3, 0x2, 0x0, 0.5, 0.5, 0.0, 0.5, 0.0, 1, 0, 0); IOHIDEventAppendEvent(e, f); info("digitizer-child", f); CFRelease(f);
     info("digitizer+child", e); printf("digitizer parent childEventMask=%ld eventMask=%ld\n", (long)IOHIDEventGetIntegerValue(e, (11<<16)|24), (long)IOHIDEventGetIntegerValue(e, (11<<16)|7));
     CFRelease(e);
+    e = IOHIDEventCreateRotationEvent(0, 8000, 1.25, 2.5, -3.75, 0); info("rotation", e); CFRelease(e);
+    e = IOHIDEventCreateScaleEvent(0, 8001, 1.25, 2.5, -3.75, 0); info("scale", e); CFRelease(e);
+    e = IOHIDEventCreateVelocityEvent(0, 8002, 1.25, 2.5, -3.75, 0); info("velocity", e); CFRelease(e);
+    e = IOHIDEventCreateScrollEvent(0, 8003, 0, 1, 0, 0);
+    for (int m = 0; m < 9; m++) { IOHIDEventSetScrollMomentum(e, m); printf("momentum set %d -> get %u flags %08x\n", m, IOHIDEventGetScrollMomentum(e), IOHIDEventGetEventFlags(e)); }
+    CFRelease(e);
+    { R v = IOHIDEventCreateVendorDefinedEvent(0, 8100, 0xff00, 0x23, 7, vd, 5, 0); uint8_t *dp = NULL; CFIndex dl = -1;
+      IOHIDEventGetVendorDefinedData(v, &dp, &dl); printf("vendor data len=%ld bytes=%d\n", (long)dl, dp ? memcmp(dp, vd, 5) == 0 : -1);
+      uint8_t *dv2 = IOHIDEventGetDataValue(v, (1 << 16) | 4); printf("getdatavalue vendor ok=%d\n", dv2 && memcmp(dv2, vd, 5) == 0);
+      R c = IOHIDEventCreateCollectionEvent(0, 8101, 0); IOHIDEventAppendEvent(c, v);
+      dp = NULL; dl = -1; IOHIDEventGetVendorDefinedData(c, &dp, &dl); printf("vendor in collection len=%ld ok=%d\n", (long)dl, dp && memcmp(dp, vd, 5) == 0);
+      printf("conformsWithOptions vendor=%d/%d kbd=%d\n", IOHIDEventConformsToWithOptions(c, 1, 0), IOHIDEventConformsToWithOptions(c, 1, 0xf0000000), IOHIDEventConformsToWithOptions(c, 3, 0));
+      CFRelease(c); CFRelease(v);
+      R k = IOHIDEventCreateKeyboardEvent(0, 8102, 7, 4, 1, 0); dp = (uint8_t *)1; dl = -1; IOHIDEventGetVendorDefinedData(k, &dp, &dl); printf("vendor in kbd: ptr=%d len=%ld\n", dp != NULL, (long)dl); CFRelease(k);
+      R u = IOHIDEventCreateUnicodeEvent(0, 8103, un, 4, 1, 0); uint8_t *up = IOHIDEventGetDataValue(u, (30 << 16) | 3); printf("unicode data ok=%d\n", up && memcmp(up, un, 4) == 0); CFRelease(u); }
     // flags, phase, timestamp
     e = IOHIDEventCreate(0, 3, 10, 0x01000000); info("flags0", e);
     IOHIDEventSetPhase(e, 0x42); IOHIDEventSetEventFlags(e, IOHIDEventGetEventFlags(e) | 0x10000); IOHIDEventSetTimeStamp(e, 99); info("flags1", e); CFRelease(e);
@@ -137,7 +162,8 @@ int main(void) {
                 IOHIDEventSetIntegerValue(x, field, iv[k]);
                 CFDataRef dd = IOHIDEventCreateData(0, x); const uint8_t *p = CFDataGetBytePtr(dd);
                 uint32_t h = 2166136261u; for (CFIndex q = 0; q < CFDataGetLength(dd); q++) h = (h ^ p[q]) * 16777619u;
-                printf("seti %u.%d %ld -> geti=%ld getd=%.3f hash=%08x\n", t, i, iv[k], (long)IOHIDEventGetIntegerValue(x, field), IOHIDEventGetDoubleValue(x, field), h);
+                printf("seti %u.%d %ld -> geti=%ld getd=%.3f getu=%llu hash=%08x\n", t, i, iv[k], (long)IOHIDEventGetIntegerValue(x, field), IOHIDEventGetDoubleValue(x, field), (unsigned long long)IOHIDEventGetUInt64Value(x, field), h);
+                IOHIDEventSetUInt64Value(x, field, (uint64_t)iv[k]);
                 CFRelease(dd); CFRelease(x);
             }
             for (unsigned k = 0; k < sizeof dv / sizeof *dv; k++) {
