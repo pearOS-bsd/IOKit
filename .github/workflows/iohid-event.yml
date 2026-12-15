@@ -1,0 +1,30 @@
+# IOHIDEvent: build our src/hid/IOHIDEvent.c on a Mac, run the same transcript program against Apple's IOKit and
+# against ours and diff, then put ours in place of Apple's with dyld interposition and check which image answers.
+name: iohid-event
+on:
+  push:
+    paths: ['src/hid/**', 'tests/hid/**', 'tools/hid/**', '.github/workflows/iohid-event.yml']
+  pull_request:
+    paths: ['src/hid/**', 'tests/hid/**', 'tools/hid/**', '.github/workflows/iohid-event.yml']
+jobs:
+  diff:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: sw_vers
+        run: sw_vers; uname -m
+      - name: Apple vs ours transcript
+        run: sh tests/hid/run-diff.sh "$RUNNER_TEMP/diff"
+      - name: Show the differences
+        if: failure()
+        run: head -80 "$RUNNER_TEMP/diff/diff.txt" || true
+      - name: Field table is reproducible from the probe
+        run: |
+          python3 tools/hid/gen-field-table.py tests/hid/apple-layout.macos26.txt 2>/dev/null | diff - src/hid/IOHIDEventFieldTable.inc
+  override:
+    runs-on: macos-latest
+    continue-on-error: true   # DYLD_INSERT_LIBRARIES behaviour depends on the runner's SIP
+    steps:
+      - uses: actions/checkout@v4
+      - name: ours in place of Apple's (dyld interposition)
+        run: sh tests/hid/run-override.sh "$RUNNER_TEMP/override"
