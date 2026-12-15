@@ -23,6 +23,12 @@ jobs:
       - name: Field table is reproducible from the probe
         run: |
           python3 tools/hid/gen-field-table.py tests/hid/apple-layout.macos26.txt 2>/dev/null | diff - src/hid/IOHIDEventFieldTable.inc
+  sanitizers:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ASan + UBSan on mutated serialised events
+        run: sh tests/hid/run-fuzz.sh "$RUNNER_TEMP/fuzz" 30000
   diff-arm64:
     runs-on: macos-latest
     continue-on-error: true   # informational: arm64 conversion rules differ from x86_64 (see above)

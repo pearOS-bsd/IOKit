@@ -233,6 +233,11 @@ static uint32_t FixedFromDouble(double v) {
     if (x != x || x >= 2147483648.0 || x <= -2147483649.0) return 0x80000000u;
     return (uint32_t)(int32_t)x;
 }
+/* double to int64 like x86's cvttsd2si: NaN and out of range give INT64_MIN (the C cast is undefined there) */
+static int64_t DoubleToI64(double v) {
+    if (!(v > -9223372036854775808.0 && v < 9223372036854775808.0)) return INT64_MIN;
+    return (int64_t)v;
+}
 static int64_t FieldGetInteger(IOHIDEventRef ev, const typeof(kEventFieldTable[0]) *f) {
     const uint8_t *p = EVT_DATA(ev) + f->off;
     switch (f->kind) {
@@ -247,7 +252,7 @@ static int64_t FieldGetInteger(IOHIDEventRef ev, const typeof(kEventFieldTable[0
         unsigned sh = 0; while (m && !(m & 1)) { m >>= 1; sh++; }
         return (int64_t)((raw >> sh) & m);
     }
-    case 4: { double d; memcpy(&d, p, 8); return (int64_t)d; }
+    case 4: { double d; memcpy(&d, p, 8); return DoubleToI64(d); }
     }
     return 0;
 }
@@ -290,7 +295,7 @@ static void FieldSetDouble(IOHIDEventRef ev, const typeof(kEventFieldTable[0]) *
     if (f == &kOrientationTypeRow) return;
     uint8_t *p = EVT_DATA(ev) + f->off;
     switch (f->kind) {
-    case 0: StoreLE(p, f->width, (uint64_t)(int64_t)v); break;
+    case 0: StoreLE(p, f->width, (uint64_t)DoubleToI64(v)); break;
     case 1: StoreLE(p, 4, FixedFromDouble(v)); break;
     case 5: {
         StoreLE(p, 4, FixedFromDouble(v));
@@ -298,7 +303,7 @@ static void FieldSetDouble(IOHIDEventRef ev, const typeof(kEventFieldTable[0]) *
         if (o >= 0) { ev->shadow[o] = v; ev->shadowValid |= 1u << o; }
         break;
     }
-    case 2: FieldSetBits(ev, f, (uint64_t)(int64_t)v); break;
+    case 2: FieldSetBits(ev, f, (uint64_t)DoubleToI64(v)); break;
     case 3: FieldSetBits(ev, f, v != 0); break;
     case 4: memcpy(p, &v, 8); break;
     }
@@ -708,7 +713,7 @@ IOHIDEventRef IOHIDEventCreateLEDEvent(CFAllocatorRef a, uint64_t ts, uint32_t m
 }
 IOHIDEventRef IOHIDEventCreateVendorDefinedEvent(CFAllocatorRef a, uint64_t ts, uint16_t usagePage, uint16_t usage,
                                                  uint32_t version, uint8_t *data, CFIndex length, IOOptionBits options) {
-    if (length < 0) return NULL;
+    if (length < 0 || length > 0x10000000) return NULL;
     IOHIDEventRef e = _IOHIDEventCreate(a, (size_t)length + 28, kEvtVendorDefined, ts, options | kOptAbsolute);
     if (!e) return NULL;
     StoreLE(EVT_DATA(e) + 16, 2, usagePage);
@@ -720,7 +725,7 @@ IOHIDEventRef IOHIDEventCreateVendorDefinedEvent(CFAllocatorRef a, uint64_t ts, 
 }
 IOHIDEventRef IOHIDEventCreateUnicodeEventWithQuality(CFAllocatorRef a, uint64_t ts, uint8_t *payload, CFIndex length,
                                                       uint32_t encoding, IOHIDFloat quality, IOOptionBits options) {
-    if (length < 0) return NULL;
+    if (length < 0 || length > 0x10000000) return NULL;
     IOHIDEventRef e = _IOHIDEventCreate(a, (size_t)length + 28, kEvtUnicode, ts, options | kOptAbsolute);
     if (!e) return NULL;
     StoreLE(EVT_DATA(e) + 16, 4, encoding);
