@@ -4,7 +4,7 @@
 set -e
 H="$(cd "$(dirname "$0")" && pwd)"; S="$H/../../src/hid"; O="${1:-${TMPDIR:-/tmp}/iohid-diff}"; mkdir -p "$O"
 CC="${CC:-clang}"
-$CC -w -o "$O/evdiff-apple" "$H/evdiff.c" -framework IOKit -framework CoreFoundation
+$CC -w -o "$O/evdiff-apple" "$H/evdiff.c" -framework IOKit -framework CoreFoundation -Wl,-undefined,dynamic_lookup   # weak_import: newer macOS only
 $CC -w -I"$S" -o "$O/evdiff-ours" "$H/evdiff.c" "$S/IOHIDEvent.c" -framework CoreFoundation
 # macOS before 26 lacks a few functions of Apple's newer IOKit: skip them in both transcripts
 [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ] || export EVDIFF_SKIP_NEW=1

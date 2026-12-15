@@ -20,7 +20,7 @@ $CC -w -c "$O/interpose.c" -o "$O/interpose.o"
 $CC -w -dynamiclib -include "$O/rename.h" -I"$S" -o "$O/lib/libpearIOHID.dylib" "$S/IOHIDEvent.c" "$O/interpose.o" \
     -framework IOKit -framework CoreFoundation -install_name "$O/lib/libpearIOHID.dylib"
 $CC -w -o "$O/whoprovides" "$H/whoprovides.c" -framework IOKit -framework CoreFoundation
-$CC -w -o "$O/evdiff-apple" "$H/evdiff.c" -framework IOKit -framework CoreFoundation
+$CC -w -o "$O/evdiff-apple" "$H/evdiff.c" -framework IOKit -framework CoreFoundation -Wl,-undefined,dynamic_lookup   # weak_import: newer macOS only
 echo "--- without override:"; "$O/whoprovides"
 echo "--- with override:";    DYLD_INSERT_LIBRARIES="$O/lib/libpearIOHID.dylib" "$O/whoprovides"
 [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ] || export EVDIFF_SKIP_NEW=1
