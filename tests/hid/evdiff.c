@@ -66,6 +66,21 @@ extern R IOHIDEventCreateScaleEvent(CFAllocatorRef, uint64_t, double, double, do
 extern R IOHIDEventCreateVelocityEvent(CFAllocatorRef, uint64_t, double, double, double, uint32_t);
 extern R IOHIDEventCreateDigitizerFingerEvent(CFAllocatorRef, uint64_t, uint32_t, uint32_t, uint32_t, double, double, double, double, double, Boolean, Boolean, uint32_t);
 extern R IOHIDEventCreateDigitizerFingerEventWithQuality(CFAllocatorRef, uint64_t, uint32_t, uint32_t, uint32_t, double, double, double, double, double, double, double, double, double, double, Boolean, Boolean, uint32_t);
+typedef struct { double x, y, z; } P3;
+extern void IOHIDEventSetRepeat(R, Boolean);
+extern R IOHIDEventCreateSwipeEvent(CFAllocatorRef, uint64_t, uint32_t);
+extern R IOHIDEventCreateDockSwipeEvent(CFAllocatorRef, uint64_t, uint32_t, uint32_t, uint32_t, double, double, double);
+extern R IOHIDEventCreateNavigationSwipeEvent(CFAllocatorRef, uint64_t, uint32_t, uint32_t, uint32_t, double, double, double);
+extern R IOHIDEventCreateFluidTouchGestureEvent(CFAllocatorRef, uint64_t, uint32_t, uint32_t, uint32_t, double, double, double);
+extern R IOHIDEventCreateBoundaryScrollEvent(CFAllocatorRef, uint64_t, uint32_t, uint32_t, double, double, double);
+extern R IOHIDEventCreateGenericGestureEvent(CFAllocatorRef, uint64_t, uint32_t);
+extern R IOHIDEventCreateSymbolicHotKeyEvent(CFAllocatorRef, uint64_t, uint32_t, int, uint32_t);
+extern R IOHIDEventCreateForceEvent(CFAllocatorRef, uint64_t, uint32_t, uint32_t, uint32_t, double, double);
+extern R IOHIDEventCreateCollectionEventWithUsage(CFAllocatorRef, uint64_t, uint16_t, uint16_t, uint8_t, uint32_t);
+extern P3 IOHIDEventGetPosition(R);
+extern P3 IOHIDEventGetPositionWithOptions(R, uint32_t);
+extern void IOHIDEventSetPosition(R, P3);
+extern void IOHIDEventSetPositionWithOptions(R, uint32_t, P3);
 static void hex(const char *tag, R e) {
     CFDataRef d = e ? IOHIDEventCreateData(kCFAllocatorDefault, e) : NULL;
     printf("%s: ", tag);
@@ -150,6 +165,25 @@ int main(void) {
     e = IOHIDEventCreateDigitizerFingerEvent(0, 9000, 3, 4, 0x1, 0.1, 0.2, 0.3, 0.4, 0.5, 1, 1, 0); info("finger", e); CFRelease(e);
     e = IOHIDEventCreateDigitizerFingerEventWithQuality(0, 9001, 5, 6, 0x3, 0.1, 0.2, 0.3, 0.4, 0.5, 0.61, 0.62, 0.63, 0.64, 0.65, 1, 0, 0x100);
     info("finger-q", e); for (int i = 0; i < 32; i++) printf("  f%d=%.3f", i, IOHIDEventGetFloatValue(e, (11 << 16) | i)); puts(""); CFRelease(e);
+    e = IOHIDEventCreateSwipeEvent(0, 9100, 0x5); printf("swipe: type=%u mask=%ld (options are uninitialised on the Mac: not compared)\n", IOHIDEventGetType(e), (long)IOHIDEventGetIntegerValue(e, (16<<16)|0)); CFRelease(e);
+    e = IOHIDEventCreateDockSwipeEvent(0, 9101, 0x3, 2, 0, 0.5, 0.25, -0.75); info("dockswipe", e); CFRelease(e);
+    e = IOHIDEventCreateNavigationSwipeEvent(0, 9102, 0x3, 2, 0x100, 0.5, 0.25, -0.75); info("navswipe", e); CFRelease(e);
+    e = IOHIDEventCreateFluidTouchGestureEvent(0, 9103, 4, 7, 0, 0.5, 0.25, -0.75); info("fluidtouch", e); CFRelease(e);
+    e = IOHIDEventCreateBoundaryScrollEvent(0, 9104, 4, 0, 0.5, 0.25, -0.75); info("boundaryscroll", e); CFRelease(e);
+    e = IOHIDEventCreateGenericGestureEvent(0, 9105, 9); printf("genericgesture: type=%u gesture=%ld (options not compared)\n", IOHIDEventGetType(e), (long)IOHIDEventGetIntegerValue(e, (39<<16)|1)); CFRelease(e);
+    e = IOHIDEventCreateSymbolicHotKeyEvent(0, 9106, 36, 1, 0); info("hotkey-down", e); CFRelease(e);
+    e = IOHIDEventCreateSymbolicHotKeyEvent(0, 9107, 36, 0, 0x10000); info("hotkey-up", e); CFRelease(e);
+    e = IOHIDEventCreateForceEvent(0, 9108, 2, 1, 0, 0.75, 0.5); info("force", e); CFRelease(e);
+    e = IOHIDEventCreateCollectionEventWithUsage(0, 9109, 0xff00, 5, 1, 0); info("collection-usage", e); CFRelease(e);
+    e = IOHIDEventCreateKeyboardEvent(0, 9110, 7, 4, 1, 0); IOHIDEventSetRepeat(e, 0); info("kbd-repeat", e); CFRelease(e);
+    { R tr = IOHIDEventCreateTranslationEvent(0, 9111, 1.5, 2.5, 3.5, 0); P3 p = IOHIDEventGetPosition(tr); printf("pos translation %.3f %.3f %.3f\n", p.x, p.y, p.z);
+      P3 q = { 4.5, 5.5, 6.5 }; IOHIDEventSetPosition(tr, q); p = IOHIDEventGetPosition(tr); printf("pos translation after set %.3f %.3f %.3f\n", p.x, p.y, p.z); CFRelease(tr);
+      R sc = IOHIDEventCreateScrollEvent(0, 9112, 1, 2, 3, 0); IOHIDEventSetPositionWithOptions(sc, 0, q); p = IOHIDEventGetPositionWithOptions(sc, 0); printf("pos scroll %.3f %.3f %.3f\n", p.x, p.y, p.z); CFRelease(sc);
+      R kb = IOHIDEventCreateKeyboardEvent(0, 9113, 7, 4, 1, 0); p = IOHIDEventGetPosition(kb); printf("pos kbd %.3f %.3f %.3f\n", p.x, p.y, p.z); CFRelease(kb);
+      R pc = IOHIDEventCreateRelativePointerEvent(0, 9114, 1, 2, 3, 1, 0, 0); p = IOHIDEventGetPosition(pc); printf("pos pointer %.3f %.3f %.3f\n", p.x, p.y, p.z);
+      R cc = IOHIDEventCreateCollectionEvent(0, 9115, 0); R dz = IOHIDEventCreateDigitizerEvent(0, 9116, 2, 1, 2, 3, 0, 0.5, 0.25, 0.125, 0, 0, 1, 1, 0); IOHIDEventAppendEvent(cc, dz);
+      p = IOHIDEventGetPositionWithOptions(cc, 0); printf("pos collection(0) %.3f %.3f %.3f\n", p.x, p.y, p.z); p = IOHIDEventGetPositionWithOptions(cc, 0x1); printf("pos collection(1) %.3f %.3f %.3f\n", p.x, p.y, p.z);
+      CFRelease(cc); CFRelease(dz); CFRelease(pc); }
     // flags, phase, timestamp
     e = IOHIDEventCreate(0, 3, 10, 0x01000000); info("flags0", e);
     IOHIDEventSetPhase(e, 0x42); IOHIDEventSetEventFlags(e, IOHIDEventGetEventFlags(e) | 0x10000); IOHIDEventSetTimeStamp(e, 99); info("flags1", e); CFRelease(e);

@@ -791,3 +791,100 @@ IOHIDEventRef IOHIDEventCreateDigitizerFingerEvent(CFAllocatorRef a, uint64_t ts
     return IOHIDEventCreateDigitizerFingerEventWithQuality(a, ts, index, identity, eventMask, x, y, z, tipPressure, twist,
                                                            5, 5, 1, 1, 1, range, touch, options);
 }
+
+/* ---- gestures, hot keys, force, position ---------------------------------------------------- */
+
+void IOHIDEventSetRepeat(IOHIDEventRef e, Boolean repeat) {
+    (void)repeat;                      /* the Mac sets the bit whatever the argument is */
+    EVT_OPTIONS(e) |= kOptRepeat;
+}
+IOHIDEventRef IOHIDEventCreateSwipeEvent(CFAllocatorRef a, uint64_t ts, uint32_t swipeMask) {
+    IOHIDEventRef e = Make(a, 16, ts, 0);
+    if (e) { StoreLE(EVT_DATA(e) + 28, 4, swipeMask); }
+    return e;
+}
+/* __IOHIDEventCreateSwipeEventOfTypeWithFlavor: x and y are IOFixed at 16 and 20, progress at 36 */
+static IOHIDEventRef MakeSwipe(CFAllocatorRef a, uint64_t ts, uint32_t type, uint32_t swipeMask, uint16_t motion,
+                               uint16_t flavor, IOHIDFloat progress, IOHIDFloat x, IOHIDFloat y, IOOptionBits options) {
+    IOHIDEventRef e = Make(a, type, ts, options);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + 28, 4, swipeMask);
+    StoreLE(EVT_DATA(e) + 32, 2, motion);
+    StoreLE(EVT_DATA(e) + 34, 2, flavor);
+    StoreLE(EVT_DATA(e) + 36, 4, FixedFromDouble(progress));
+    StoreLE(EVT_DATA(e) + 16, 4, FixedFromDouble(x));
+    StoreLE(EVT_DATA(e) + 20, 4, FixedFromDouble(y));
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateDockSwipeEvent(CFAllocatorRef a, uint64_t ts, uint32_t swipeMask, uint32_t motion,
+                                             IOOptionBits options, IOHIDFloat progress, IOHIDFloat x, IOHIDFloat y) {
+    return MakeSwipe(a, ts, 23, swipeMask, (uint16_t)motion, 3, progress, x, y, options);
+}
+IOHIDEventRef IOHIDEventCreateNavigationSwipeEvent(CFAllocatorRef a, uint64_t ts, uint32_t swipeMask, uint32_t motion,
+                                                   IOOptionBits options, IOHIDFloat progress, IOHIDFloat x, IOHIDFloat y) {
+    return MakeSwipe(a, ts, 16, swipeMask, (uint16_t)motion, 5, progress, x, y, options);
+}
+IOHIDEventRef IOHIDEventCreateFluidTouchGestureEvent(CFAllocatorRef a, uint64_t ts, uint32_t motion, uint32_t flavor,
+                                                     IOOptionBits options, IOHIDFloat progress, IOHIDFloat x, IOHIDFloat y) {
+    return MakeSwipe(a, ts, 27, 0, (uint16_t)motion, (uint16_t)flavor, progress, x, y, options);
+}
+IOHIDEventRef IOHIDEventCreateBoundaryScrollEvent(CFAllocatorRef a, uint64_t ts, uint32_t motion, IOOptionBits options,
+                                                  IOHIDFloat progress, IOHIDFloat x, IOHIDFloat y) {
+    return MakeSwipe(a, ts, 28, 0, (uint16_t)motion, 0, progress, x, y, options);
+}
+IOHIDEventRef IOHIDEventCreateGenericGestureEvent(CFAllocatorRef a, uint64_t ts, uint32_t gestureType) {
+    IOHIDEventRef e = Make(a, 39, ts, 0);
+    if (e) StoreLE(EVT_DATA(e) + 16, 4, gestureType);
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateSymbolicHotKeyEvent(CFAllocatorRef a, uint64_t ts, uint32_t hotKey, int32_t flag, IOOptionBits options) {
+    uint32_t o = flag ? (options | 0x10001u) : ((options & 0xfffefffeu) + 1);
+    IOHIDEventRef e = Make(a, 24, ts, o);
+    if (e) StoreLE(EVT_DATA(e) + 16, 4, hotKey);
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateForceEvent(CFAllocatorRef a, uint64_t ts, uint32_t stage, uint32_t behavior, IOOptionBits options,
+                                         IOHIDFloat progress, IOHIDFloat stageProgress) {
+    IOHIDEventRef e = Make(a, 32, ts, options);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + 16, 4, stage);
+    StoreLE(EVT_DATA(e) + 20, 4, FixedFromDouble(progress));
+    StoreLE(EVT_DATA(e) + 24, 4, behavior);
+    StoreLE(EVT_DATA(e) + 28, 4, FixedFromDouble(stageProgress));
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateCollectionEventWithUsage(CFAllocatorRef a, uint64_t ts, uint16_t usagePage, uint16_t usage,
+                                                       uint8_t flag, IOOptionBits options) {
+    IOHIDEventRef e = Make(a, kEvtCollection, ts, options | kOptCollection);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + 16, 2, usagePage);
+    StoreLE(EVT_DATA(e) + 18, 2, usage);
+    EVT_DATA(e)[20] = flag;
+    return e;
+}
+
+typedef struct { double x, y, z; } IOHIDPoint3;
+IOHIDPoint3 IOHIDEventGetPositionWithOptions(IOHIDEventRef event, IOOptionBits options) {
+    IOHIDPoint3 p = { 0, 0, 0 };
+    uint32_t t = EVT_TYPE(event);
+    if (t < 12 && (((0x2e0u | 0x810u) >> t) & 1)) {
+        IOHIDEventRef ev = event;
+        if (options) { ev = IOHIDEventGetEventWithOptions(event, t, options); if (!ev) return p; }
+        p.x = IOHIDEventGetDoubleValueWithOptions(ev, F(t, 0), 0);
+        p.y = IOHIDEventGetDoubleValueWithOptions(ev, F(t, 1), 0);
+        p.z = IOHIDEventGetDoubleValueWithOptions(ev, F(t, 2), 0);
+    }
+    return p;
+}
+IOHIDPoint3 IOHIDEventGetPosition(IOHIDEventRef event) { return IOHIDEventGetPositionWithOptions(event, 0xf0000000); }
+void IOHIDEventSetPositionWithOptions(IOHIDEventRef event, IOOptionBits options, IOHIDPoint3 p) {
+    uint32_t t = EVT_TYPE(event);
+    if (t < 12 && (((0x2e0u | 0x810u) >> t) & 1)) {
+        IOHIDEventRef ev = event;
+        if (options) { ev = IOHIDEventGetEventWithOptions(event, t, options); if (!ev) return; }
+        IOHIDEventSetDoubleValueWithOptions(ev, F(t, 0), p.x, 0);
+        IOHIDEventSetDoubleValueWithOptions(ev, F(t, 1), p.y, 0);
+        IOHIDEventSetDoubleValueWithOptions(ev, F(t, 2), p.z, 0);
+    }
+}
+void IOHIDEventSetPosition(IOHIDEventRef event, IOHIDPoint3 p) { IOHIDEventSetPositionWithOptions(event, 0xf0000000, p); }
