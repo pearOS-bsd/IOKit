@@ -329,7 +329,14 @@ static void FieldSetDouble(IOHIDEventRef ev, const typeof(kEventFieldTable[0]) *
     if (f == &kOrientationTypeRow) return;
     uint8_t *p = EVT_DATA(ev) + f->off;
     switch (f->kind) {
-    case 0: StoreLE(p, f->width, DoubleToU64(v)); break;
+    case 0:
+#if defined(__aarch64__)
+        /* the compiler converts through int32 for 1 and 2 byte fields and through unsigned for 4 and 8 */
+        StoreLE(p, f->width, f->width < 4 ? (uint64_t)(int64_t)DoubleToI32(v) : DoubleToU64(v));
+#else
+        StoreLE(p, f->width, DoubleToU64(v));
+#endif
+        break;
     case 1: StoreLE(p, 4, FixedFromDouble(v)); break;
     case 5: {
         StoreLE(p, 4, FixedFromDouble(v));
@@ -827,6 +834,7 @@ Boolean IOHIDEventConformsToWithOptions(IOHIDEventRef e, IOHIDEventType type, IO
 uint64_t IOHIDEventGetUInt64ValueWithOptions(IOHIDEventRef event, IOHIDEventField field, IOOptionBits options) {
     const FieldRow *f; IOHIDEventRef ev = ResolveField(event, field, options, &f);
     if (ev && !f) return (uint64_t)EstimatedMaskGet(ev);
+    if (ev && (f->kind == 4 || f->kind == 5)) return DoubleToU64(FieldGetDouble(ev, f));
     return ev ? (uint64_t)FieldGetInteger(ev, f) : 0;
 }
 uint64_t IOHIDEventGetUInt64Value(IOHIDEventRef e, IOHIDEventField f) { return IOHIDEventGetUInt64ValueWithOptions(e, f, 0xf0000000); }
