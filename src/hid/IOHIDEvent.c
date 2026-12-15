@@ -58,9 +58,9 @@ struct __IOHIDEvent {
     uint32_t datalen;
     uint32_t createOptions;     /* options at creation: the queue element keeps them
                                  * when the event flags are changed later */
-    uint16_t shadowValid;       /* bit n: shadow[n] holds the exact value of the n-th IOFixed field (the Mac
+    uint32_t shadowValid;       /* bit n: shadow[n] holds the exact value of the n-th IOFixed field (the Mac
                                  * keeps doubles in memory and converts on the wire; see docs/IOHID-EVENT.md) */
-    double shadow[16];
+    double shadow[32];
     uint8_t data[];             /* the event as it is on the wire: size, type, options, depth, fields */
 };
 
@@ -164,7 +164,25 @@ static void StoreLE(uint8_t *p, unsigned w, uint64_t v) {
 }
 
 typedef typeof(kEventFieldTable[0]) FieldRow;
+/* The digitizer's orientation union: which fields exist depends on orientationType (wire offset 64):
+ * 0 tilt (13, 14), 1 polar (15 altitude, 16 azimuth, 17 quality, 18 density, 20 major, 21 minor radius),
+ * 2 quality (17 quality, 18 density, 19 irregularity, 20 major, 21 minor radius, 26 accuracy). */
+static const FieldRow kOrientationFields[] = {
+    { 11, 13, 5, 68, 4, 0 }, { 11, 14, 5, 72, 4, 0 },
+    { 11, 15, 5, 68, 4, 0 }, { 11, 16, 5, 72, 4, 0 }, { 11, 17, 5, 76, 4, 0 }, { 11, 18, 5, 80, 4, 0 }, { 11, 20, 5, 84, 4, 0 }, { 11, 21, 5, 88, 4, 0 },
+    { 11, 17, 5, 68, 4, 0 }, { 11, 18, 5, 72, 4, 0 }, { 11, 19, 5, 76, 4, 0 }, { 11, 20, 5, 80, 4, 0 }, { 11, 21, 5, 84, 4, 0 }, { 11, 26, 5, 88, 4, 0 },
+};
+static const uint8_t kOrientationType[] = { 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2 };
+#define N_ORIENT (sizeof kOrientationFields / sizeof kOrientationFields[0])
+static const FieldRow *FindOrientationField(IOHIDEventRef ev, uint32_t index) {
+    if (ev->datalen < 92) return NULL;
+    uint32_t ot = EVT_U32(ev, 64);
+    for (size_t i = 0; i < N_ORIENT; i++)
+        if (kOrientationFields[i].index == index && kOrientationType[i] == ot) return &kOrientationFields[i];
+    return NULL;
+}
 static int FixedOrdinal(const FieldRow *f) {
+    if (f >= kOrientationFields && f < kOrientationFields + N_ORIENT) return 16 + (int)(f - kOrientationFields);
     int n = 0;
     for (const FieldRow *r = kEventFieldTable; r != f; r++)
         if (r->type == f->type && r->kind == 5) n++;
@@ -181,6 +199,8 @@ static void EstimatedMaskSet(IOHIDEventRef ev, int64_t v) {
     m |= ((v & (1 << 15)) ? 1u << 28 : 0) | ((v & (1 << 16)) ? 1u << 29 : 0) | ((v & (1 << 10)) ? 1u << 30 : 0) | ((v & (1 << 23)) ? 1u << 31 : 0);
     EVT_U32(ev, 40) = m;
 }
+static const FieldRow kOrientationTypeRow = { 11, 31, 0, 64, 4, 0 };
+
 /* Resolve the event and field description of a field id; type 0 fields belong to the event itself. */
 static IOHIDEventRef ResolveField(IOHIDEventRef event, IOHIDEventField field, IOOptionBits options,
                                   const typeof(kEventFieldTable[0]) **spec) {
@@ -188,7 +208,15 @@ static IOHIDEventRef ResolveField(IOHIDEventRef event, IOHIDEventField field, IO
     IOHIDEventRef ev = type == kEvtNull ? event : IOHIDEventGetEventWithOptions(event, type, options);
     if (!ev) return NULL;
     if (IsEstimatedMask(ev, type, index)) { *spec = NULL; return ev; }
-    *spec = FindField(type, index);
+    if (type == kEvtDigitizer && ((index >= 13 && index <= 21) || index == 26 || index == 23)) {
+        *spec = index == 23 ? (ev->datalen >= 68 && EVT_U32(ev, 64) == 0 ? FindField(type, index) : NULL)
+                            : FindOrientationField(ev, index);
+        if (!*spec) return NULL;
+    } else if (type == kEvtDigitizer && index == 31 && ev->datalen >= 68) {
+        *spec = &kOrientationTypeRow;
+    } else {
+        *spec = FindField(type, index);
+    }
     if (!*spec || (*spec)->off + (*spec)->width > ev->datalen) return NULL;
     return ev;
 }
@@ -236,6 +264,7 @@ static void FieldSetBits(IOHIDEventRef ev, const typeof(kEventFieldTable[0]) *f,
     StoreLE(p, f->width, raw);
 }
 static void FieldSetInteger(IOHIDEventRef ev, const typeof(kEventFieldTable[0]) *f, int64_t v) {
+    if (f == &kOrientationTypeRow) return;              /* orientationType (11.31) is read only */
     uint8_t *p = EVT_DATA(ev) + f->off;
     switch (f->kind) {
     case 0: StoreLE(p, f->width, (uint64_t)v); break;
@@ -252,6 +281,7 @@ static void FieldSetInteger(IOHIDEventRef ev, const typeof(kEventFieldTable[0]) 
     }
 }
 static void FieldSetDouble(IOHIDEventRef ev, const typeof(kEventFieldTable[0]) *f, double v) {
+    if (f == &kOrientationTypeRow) return;
     uint8_t *p = EVT_DATA(ev) + f->off;
     switch (f->kind) {
     case 0: StoreLE(p, f->width, (uint64_t)(int64_t)v); break;
@@ -545,6 +575,7 @@ static CFStringRef EventCopyDebugDesc(CFTypeRef cf) {
 
 /* ---- creators ------------------------------------------------------------------------------ */
 
+#define FINGER_ORIENTATION_TYPE_OFFSET 64   /* wire offset of orientationType; confirmed by the transcript diff */
 #define F(type, idx) (((type) << 16) | (idx))
 static IOHIDEventRef Make(CFAllocatorRef a, uint32_t type, uint64_t ts, IOOptionBits options) {
     return IOHIDEventCreate(a, type, ts, options);
@@ -733,4 +764,30 @@ void IOHIDEventGetVendorDefinedData(IOHIDEventRef event, uint8_t **data, CFIndex
     IOHIDEventRef ev = IOHIDEventGetEventWithOptions(event, kEvtVendorDefined, 0xf0000000);
     if (data) *data = ev && ev->datalen >= 28 ? EVT_DATA(ev) + 28 : NULL;
     if (length) *length = ev && ev->datalen >= 28 ? (CFIndex)EVT_U32(ev, 24) : 0;
+}
+
+IOHIDEventRef IOHIDEventCreateDigitizerFingerEventWithQuality(CFAllocatorRef a, uint64_t ts, uint32_t index, uint32_t identity,
+                                                              uint32_t eventMask, IOHIDFloat x, IOHIDFloat y, IOHIDFloat z,
+                                                              IOHIDFloat tipPressure, IOHIDFloat twist, IOHIDFloat minorRadius,
+                                                              IOHIDFloat majorRadius, IOHIDFloat quality, IOHIDFloat density,
+                                                              IOHIDFloat irregularity, Boolean range, Boolean touch,
+                                                              IOOptionBits options) {
+    IOHIDEventRef e = IOHIDEventCreateDigitizerEvent(a, ts, 2, index, identity, eventMask, 0, x, y, z, tipPressure, twist,
+                                                     range, touch, options);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + FINGER_ORIENTATION_TYPE_OFFSET, 4, 2);
+    IOHIDEventSetFloatValueWithOptions(e, F(kEvtDigitizer, 17), quality, 0xf0000000);
+    IOHIDEventSetFloatValueWithOptions(e, F(kEvtDigitizer, 18), density, 0xf0000000);
+    IOHIDEventSetFloatValueWithOptions(e, F(kEvtDigitizer, 19), irregularity, 0xf0000000);
+    IOHIDEventSetFloatValueWithOptions(e, F(kEvtDigitizer, 20), majorRadius, 0xf0000000);
+    IOHIDEventSetFloatValueWithOptions(e, F(kEvtDigitizer, 21), minorRadius, 0xf0000000);
+    IOHIDEventSetFloatValueWithOptions(e, F(kEvtDigitizer, 26), 0, 0xf0000000);
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateDigitizerFingerEvent(CFAllocatorRef a, uint64_t ts, uint32_t index, uint32_t identity,
+                                                   uint32_t eventMask, IOHIDFloat x, IOHIDFloat y, IOHIDFloat z,
+                                                   IOHIDFloat tipPressure, IOHIDFloat twist, Boolean range, Boolean touch,
+                                                   IOOptionBits options) {
+    return IOHIDEventCreateDigitizerFingerEventWithQuality(a, ts, index, identity, eventMask, x, y, z, tipPressure, twist,
+                                                           5, 5, 1, 1, 1, range, touch, options);
 }

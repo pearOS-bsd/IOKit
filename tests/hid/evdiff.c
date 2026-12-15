@@ -64,6 +64,8 @@ extern void IOHIDEventGetVendorDefinedData(R, uint8_t **, CFIndex *);
 extern R IOHIDEventCreateRotationEvent(CFAllocatorRef, uint64_t, double, double, double, uint32_t);
 extern R IOHIDEventCreateScaleEvent(CFAllocatorRef, uint64_t, double, double, double, uint32_t);
 extern R IOHIDEventCreateVelocityEvent(CFAllocatorRef, uint64_t, double, double, double, uint32_t);
+extern R IOHIDEventCreateDigitizerFingerEvent(CFAllocatorRef, uint64_t, uint32_t, uint32_t, uint32_t, double, double, double, double, double, Boolean, Boolean, uint32_t);
+extern R IOHIDEventCreateDigitizerFingerEventWithQuality(CFAllocatorRef, uint64_t, uint32_t, uint32_t, uint32_t, double, double, double, double, double, double, double, double, double, double, Boolean, Boolean, uint32_t);
 static void hex(const char *tag, R e) {
     CFDataRef d = e ? IOHIDEventCreateData(kCFAllocatorDefault, e) : NULL;
     printf("%s: ", tag);
@@ -145,6 +147,9 @@ int main(void) {
       CFRelease(c); CFRelease(v);
       R k = IOHIDEventCreateKeyboardEvent(0, 8102, 7, 4, 1, 0); dp = (uint8_t *)1; dl = -1; IOHIDEventGetVendorDefinedData(k, &dp, &dl); printf("vendor in kbd: ptr=%d len=%ld\n", dp != NULL, (long)dl); CFRelease(k);
       R u = IOHIDEventCreateUnicodeEvent(0, 8103, un, 4, 1, 0); uint8_t *up = IOHIDEventGetDataValue(u, (30 << 16) | 3); printf("unicode data ok=%d\n", up && memcmp(up, un, 4) == 0); CFRelease(u); }
+    e = IOHIDEventCreateDigitizerFingerEvent(0, 9000, 3, 4, 0x1, 0.1, 0.2, 0.3, 0.4, 0.5, 1, 1, 0); info("finger", e); CFRelease(e);
+    e = IOHIDEventCreateDigitizerFingerEventWithQuality(0, 9001, 5, 6, 0x3, 0.1, 0.2, 0.3, 0.4, 0.5, 0.61, 0.62, 0.63, 0.64, 0.65, 1, 0, 0x100);
+    info("finger-q", e); for (int i = 0; i < 32; i++) printf("  f%d=%.3f", i, IOHIDEventGetFloatValue(e, (11 << 16) | i)); puts(""); CFRelease(e);
     // flags, phase, timestamp
     e = IOHIDEventCreate(0, 3, 10, 0x01000000); info("flags0", e);
     IOHIDEventSetPhase(e, 0x42); IOHIDEventSetEventFlags(e, IOHIDEventGetEventFlags(e) | 0x10000); IOHIDEventSetTimeStamp(e, 99); info("flags1", e); CFRelease(e);
