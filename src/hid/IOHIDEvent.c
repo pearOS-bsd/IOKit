@@ -230,16 +230,46 @@ static IOHIDEventRef ResolveField(IOHIDEventRef event, IOHIDEventField field, IO
 /* double to IOFixed the way the Mac's cvttsd2si does it: NaN and out of range give 0x80000000 */
 static uint32_t FixedFromDouble(double v) {
     double x = v * 65536.0;
-    if (x != x || x >= 2147483648.0 || x <= -2147483649.0) return 0x80000000u;
+    if (x != x) return 0x80000000u;
+#if defined(__aarch64__)
+    if (x >= 2147483648.0) return 0x7fffffffu;           /* saturates */
+    if (x <= -2147483649.0) return 0x80000000u;
+#else
+    if (x >= 2147483648.0 || x <= -2147483649.0) return 0x80000000u;
+#endif
     return (uint32_t)(int32_t)x;
 }
-/* double to int64 like x86's cvttsd2si: NaN and out of range give INT64_MIN (the C cast is undefined there) */
+/* Apple's code converts doubles with plain C casts, so the result for NaN and out of range values is the CPU's:
+ * x86_64 gives the "indefinite" integer (INT_MIN) and a negative double cast to unsigned wraps through int64;
+ * arm64 saturates and a negative double cast to unsigned gives 0.  These helpers reproduce each (the C casts
+ * themselves are undefined there). */
+#if defined(__aarch64__)
+static int64_t DoubleToI64(double v) {
+    if (v != v) return 0;
+    if (v >= 9223372036854775808.0) return INT64_MAX;
+    if (v <= -9223372036854775808.0) return INT64_MIN;
+    return (int64_t)v;
+}
+static uint64_t DoubleToU64(double v) {
+    if (v != v || v <= 0) return 0;
+    if (v >= 18446744073709551616.0) return UINT64_MAX;
+    return (uint64_t)v;
+}
+#else
 static int64_t DoubleToI64(double v) {
     if (!(v > -9223372036854775808.0 && v < 9223372036854775808.0)) return INT64_MIN;
     return (int64_t)v;
 }
+static uint64_t DoubleToU64(double v) { return (uint64_t)DoubleToI64(v); }
+#endif
 static int32_t DoubleToI32(double v) {
+#if defined(__aarch64__)
+    if (v != v) return 0;
+    if (v >= 2147483648.0) return INT32_MAX;
+    if (v <= -2147483649.0) return INT32_MIN;
+#else
     if (!(v > -2147483649.0 && v < 2147483648.0)) return INT32_MIN;
+#endif
     return (int32_t)v;
 }
 static int64_t FieldGetInteger(IOHIDEventRef ev, const typeof(kEventFieldTable[0]) *f) {
@@ -299,7 +329,7 @@ static void FieldSetDouble(IOHIDEventRef ev, const typeof(kEventFieldTable[0]) *
     if (f == &kOrientationTypeRow) return;
     uint8_t *p = EVT_DATA(ev) + f->off;
     switch (f->kind) {
-    case 0: StoreLE(p, f->width, (uint64_t)DoubleToI64(v)); break;
+    case 0: StoreLE(p, f->width, DoubleToU64(v)); break;
     case 1: StoreLE(p, 4, FixedFromDouble(v)); break;
     case 5: {
         StoreLE(p, 4, FixedFromDouble(v));
@@ -307,7 +337,7 @@ static void FieldSetDouble(IOHIDEventRef ev, const typeof(kEventFieldTable[0]) *
         if (o >= 0) { ev->shadow[o] = v; ev->shadowValid |= 1u << o; }
         break;
     }
-    case 2: FieldSetBits(ev, f, (uint64_t)DoubleToI64(v)); break;
+    case 2: FieldSetBits(ev, f, DoubleToU64(v)); break;
     case 3: FieldSetBits(ev, f, v != 0); break;
     case 4: memcpy(p, &v, 8); break;
     }
