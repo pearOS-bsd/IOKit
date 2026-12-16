@@ -100,6 +100,31 @@ extern uint64_t IOHIDEventGetTimeStampOfType(R, uint32_t);
 extern void IOHIDEventSetTimeStampOfType(R, uint64_t, uint32_t);
 extern uint64_t IOHIDEventGetLatency(R, uint32_t);
 extern R IOHIDEventCreateProgressEvent(CFAllocatorRef, uint64_t, uint32_t, uint32_t, double);
+extern R IOHIDEventCreateAccelerometerEvent(CFAllocatorRef, uint64_t, double, double, double, uint32_t);
+extern R IOHIDEventCreateAccelerometerEventWithType(CFAllocatorRef, uint64_t, double, double, double, uint32_t, uint32_t, uint32_t, uint32_t);
+extern R IOHIDEventCreateGyroEvent(CFAllocatorRef, uint64_t, double, double, double, uint32_t);
+extern R IOHIDEventCreateGyroEventWithType(CFAllocatorRef, uint64_t, double, double, double, uint32_t, uint32_t, uint32_t, uint32_t);
+extern R IOHIDEventCreateCompassEvent(CFAllocatorRef, uint64_t, double, double, double, uint32_t);
+extern R IOHIDEventCreateCompassEventWithType(CFAllocatorRef, uint64_t, double, double, double, uint32_t, uint32_t, uint32_t, uint32_t);
+extern R IOHIDEventCreateAmbientLightSensorEvent(CFAllocatorRef, uint64_t, uint32_t, uint32_t);
+extern R IOHIDEventCreateProximtyEvent(CFAllocatorRef, uint64_t, uint16_t, uint32_t);
+extern R IOHIDEventCreateProximtyLevelEvent(CFAllocatorRef, uint64_t, uint16_t, uint32_t, uint32_t);
+extern R IOHIDEventCreateProximtyProbabilityEvent(CFAllocatorRef, uint64_t, uint16_t, uint32_t, uint32_t);
+extern R IOHIDEventCreateAtmosphericPressureEvent(double, CFAllocatorRef, uint64_t, uint32_t, uint32_t);
+extern R IOHIDEventCreateOrientationEvent(double, double, double, CFAllocatorRef, uint64_t, uint32_t);
+extern R IOHIDEventCreatePolarOrientationEvent(double, double, double, CFAllocatorRef, uint64_t, uint32_t);
+extern R IOHIDEventCreateQuaternionOrientationEvent(double, double, double, double, CFAllocatorRef, uint64_t, uint32_t);
+extern R IOHIDEventCreateDeviceOrientationEventWithUsage(CFAllocatorRef, uint64_t, uint32_t);
+extern R IOHIDEventCreateZoomToggleEvent(CFAllocatorRef, uint64_t);
+extern R IOHIDEventCreateBrightnessEvent(CFAllocatorRef, uint64_t, uint32_t, uint32_t, uint64_t, uint32_t);
+extern R IOHIDEventCreateBiometricEvent(double, CFAllocatorRef, uint64_t, uint32_t, uint32_t);
+extern R IOHIDEventCreateHeartRateEvent(CFAllocatorRef, uint64_t, uint32_t) __attribute__((weak_import));
+extern R IOHIDEventCreateMotionActivtyEvent(double, CFAllocatorRef, uint64_t, uint32_t);
+extern R IOHIDEventCreateMotionGestureEvent(double, CFAllocatorRef, uint64_t, uint32_t);
+extern R IOHIDEventCreateGameControllerEvent(CFAllocatorRef, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+extern R IOHIDEventCreateTouchSensitiveButtonEvent(double, double, CFAllocatorRef, uint64_t, uint16_t, uint16_t, int32_t, uint32_t);
+extern R IOHIDEventCreateTouchSensitiveButtonEventWithRadius(double, double, double, double, double, double, CFAllocatorRef, uint64_t, uint16_t, uint16_t, uint32_t, int32_t, uint32_t);
+extern R IOHIDEventCreateForceStageEvent(double, double, double, double, double, CFAllocatorRef, uint64_t, uint32_t, uint8_t, uint32_t);
 static void hex(const char *tag, R e) {
     CFDataRef d = e ? IOHIDEventCreateData(kCFAllocatorDefault, e) : NULL;
     printf("%s: ", tag);
@@ -227,6 +252,34 @@ int main(void) {
       IOHIDEventSetTimeStampOfType(e, 5000, 0); printf("set type0: tstype=%u ts=%llu\n", IOHIDEventGetTimeStampType(e), (unsigned long long)IOHIDEventGetTimeStamp(e));
       printf("latency in the past >0: %d, scale ratio ok: %d\n", IOHIDEventGetLatency(e, 1000) > 0, IOHIDEventGetLatency(e, 1000) / 1000 <= IOHIDEventGetLatency(e, 1000000) + 2); CFRelease(e); }
     e = IOHIDEventCreateProgressEvent(0, 9302, 5, 0, 42.75); info("progress", e); CFRelease(e);
+    // sensor and device events (decompiled creators; the bytes and getters are compared with Apple's)
+    { double nan = __builtin_nan(""); R t;
+#define SENS(tag, expr) t = expr; info(tag, t); if (t) CFRelease(t)
+      SENS("accel", IOHIDEventCreateAccelerometerEvent(0, 9400, 0.5, -1.25, 9.75, 0));
+      SENS("accel-t", IOHIDEventCreateAccelerometerEventWithType(0, 9401, 0.5, nan, 9.75, 3, 4, 5, 0x10000));
+      SENS("gyro", IOHIDEventCreateGyroEvent(0, 9402, 1.5, 2.5, -3.5, 0));
+      SENS("gyro-t", IOHIDEventCreateGyroEventWithType(0, 9403, 1.5, 2.5, -3.5, 6, 7, 8, 0));
+      SENS("compass", IOHIDEventCreateCompassEvent(0, 9404, 10.5, 20.25, -30.125, 0));
+      SENS("compass-t", IOHIDEventCreateCompassEventWithType(0, 9405, 10.5, 20.25, -30.125, 1, 2, 3, 0));
+      SENS("als", IOHIDEventCreateAmbientLightSensorEvent(0, 9406, 1234, 0));
+      SENS("prox", IOHIDEventCreateProximtyEvent(0, 9407, 5, 0));
+      SENS("prox-level", IOHIDEventCreateProximtyLevelEvent(0, 9408, 5, 77, 0));
+      SENS("prox-prob", IOHIDEventCreateProximtyProbabilityEvent(0, 9409, 5, 88, 0));
+      SENS("pressure", IOHIDEventCreateAtmosphericPressureEvent(101.325, 0, 9410, 9, 0));
+      SENS("orient", IOHIDEventCreateOrientationEvent(0.25, 0.5, 0.75, 0, 9411, 0));
+      SENS("orient-polar", IOHIDEventCreatePolarOrientationEvent(0.25, nan, 0.75, 0, 9412, 0));
+      SENS("orient-quat", IOHIDEventCreateQuaternionOrientationEvent(0.1, 0.2, 0.3, 0.4, 0, 9413, 0));
+      SENS("orient-usage", IOHIDEventCreateDeviceOrientationEventWithUsage(0, 9414, 0x42));
+      SENS("zoom", IOHIDEventCreateZoomToggleEvent(0, 9415));
+      SENS("brightness", IOHIDEventCreateBrightnessEvent(0, 9416, 11, 22, 0x1122334455667788ull, 0));
+      SENS("biometric", IOHIDEventCreateBiometricEvent(0.75, 0, 9417, 4, 0));
+      if (!skipNew && IOHIDEventCreateHeartRateEvent) SENS("heartrate", IOHIDEventCreateHeartRateEvent(0, 9418, 72));
+      SENS("motion-activity", IOHIDEventCreateMotionActivtyEvent(0.5, 0, 9419, 3));
+      SENS("motion-gesture", IOHIDEventCreateMotionGestureEvent(0.5, 0, 9420, 2));
+      SENS("gamecontroller", IOHIDEventCreateGameControllerEvent(0, 9421, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 0));
+      SENS("tsb", IOHIDEventCreateTouchSensitiveButtonEvent(1.5, 2.5, 0, 9422, 0xff00, 0x12, 1, 0));
+      SENS("tsb-radius", IOHIDEventCreateTouchSensitiveButtonEventWithRadius(1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 0, 9423, 0xff00, 0x13, 9, 1, 0));
+      SENS("forcestage", IOHIDEventCreateForceStageEvent(1.5, 2.5, 3.5, 4.5, 5.5, 0, 9424, 2, 1, 0)); }
     // flags, phase, timestamp
     e = IOHIDEventCreate(0, 3, 10, 0x01000000); info("flags0", e);
     IOHIDEventSetPhase(e, 0x42); IOHIDEventSetEventFlags(e, IOHIDEventGetEventFlags(e) | 0x10000); IOHIDEventSetTimeStamp(e, 99); info("flags1", e); CFRelease(e);

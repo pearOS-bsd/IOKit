@@ -1066,3 +1066,203 @@ IOHIDEventRef IOHIDEventCreateProgressEvent(CFAllocatorRef a, uint64_t ts, uint3
     StoreLE(EVT_DATA(e) + 20, 4, (uint32_t)DoubleToI32(level));      /* the Mac stores the truncated integer, not IOFixed */
     return e;
 }
+
+/*
+ * Sensor and device events.  Each creator below is written from its decompile in IOKit of macOS 26.7.2 (x86_64h): it calls
+ * _IOHIDEventCreate and stores its arguments into the wire data (offsets from the start of the event data), IOFixed values
+ * with the Mac's conversion (NaN gives 0x80000000).  Signature order follows the x86-64 register order of the decompile
+ * (floating point arguments first in their own order, then integers); tests/hid/evdiff.c compares the bytes with Apple's.
+ */
+static void StoreF64(IOHIDEventRef e, unsigned off, double v) { memcpy(EVT_DATA(e) + off, &v, 8); }
+
+static IOHIDEventRef MakeMotion(CFAllocatorRef a, uint64_t ts, uint32_t type, double x, double y, double z, uint32_t motionType,
+                                uint32_t subType, uint32_t sequence, IOOptionBits options) {
+    IOHIDEventRef e = Make(a, type, ts, options);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + 16, 4, FixedFromDouble(x));
+    StoreLE(EVT_DATA(e) + 20, 4, FixedFromDouble(y));
+    StoreLE(EVT_DATA(e) + 24, 4, FixedFromDouble(z));
+    StoreLE(EVT_DATA(e) + 28, 4, motionType);
+    StoreLE(EVT_DATA(e) + 32, 4, subType);
+    StoreLE(EVT_DATA(e) + 36, 4, sequence);
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateAccelerometerEvent(CFAllocatorRef a, uint64_t ts, IOHIDFloat x, IOHIDFloat y, IOHIDFloat z, IOOptionBits options) {
+    return MakeMotion(a, ts, 13, x, y, z, 0, 0, 0, options);
+}
+IOHIDEventRef IOHIDEventCreateAccelerometerEventWithType(CFAllocatorRef a, uint64_t ts, IOHIDFloat x, IOHIDFloat y, IOHIDFloat z,
+                                                         uint32_t type, uint32_t subType, uint32_t sequence, IOOptionBits options) {
+    return MakeMotion(a, ts, 13, x, y, z, type, subType, sequence, options);
+}
+IOHIDEventRef IOHIDEventCreateGyroEvent(CFAllocatorRef a, uint64_t ts, IOHIDFloat x, IOHIDFloat y, IOHIDFloat z, IOOptionBits options) {
+    return MakeMotion(a, ts, 20, x, y, z, 0, 0, 0, options);
+}
+IOHIDEventRef IOHIDEventCreateGyroEventWithType(CFAllocatorRef a, uint64_t ts, IOHIDFloat x, IOHIDFloat y, IOHIDFloat z,
+                                                uint32_t type, uint32_t subType, uint32_t sequence, IOOptionBits options) {
+    return MakeMotion(a, ts, 20, x, y, z, type, subType, sequence, options);
+}
+IOHIDEventRef IOHIDEventCreateCompassEvent(CFAllocatorRef a, uint64_t ts, IOHIDFloat x, IOHIDFloat y, IOHIDFloat z, IOOptionBits options) {
+    return MakeMotion(a, ts, 21, x, y, z, 0, 0, 0, options);
+}
+IOHIDEventRef IOHIDEventCreateCompassEventWithType(CFAllocatorRef a, uint64_t ts, IOHIDFloat x, IOHIDFloat y, IOHIDFloat z,
+                                                   uint32_t type, uint32_t subType, uint32_t sequence, IOOptionBits options) {
+    return MakeMotion(a, ts, 21, x, y, z, type, subType, sequence, options);
+}
+
+IOHIDEventRef IOHIDEventCreateAmbientLightSensorEvent(CFAllocatorRef a, uint64_t ts, uint32_t level, IOOptionBits options) {
+    IOHIDEventRef e = Make(a, 12, ts, options | kOptAbsolute);
+    if (e) StoreLE(EVT_DATA(e) + 16, 4, level);
+    return e;
+}
+/* "Proximty" is how Apple spells these exports */
+IOHIDEventRef IOHIDEventCreateProximtyEvent(CFAllocatorRef a, uint64_t ts, uint16_t mask, IOOptionBits options) {
+    IOHIDEventRef e = Make(a, 14, ts, options | kOptAbsolute);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + 16, 2, mask);
+    StoreLE(EVT_DATA(e) + 18, 2, 0);
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateProximtyLevelEvent(CFAllocatorRef a, uint64_t ts, uint16_t mask, uint32_t level, IOOptionBits options) {
+    IOHIDEventRef e = IOHIDEventCreateProximtyEvent(a, ts, mask, options);
+    if (e) StoreLE(EVT_DATA(e) + 20, 4, level);
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateProximtyProbabilityEvent(CFAllocatorRef a, uint64_t ts, uint16_t mask, uint32_t probability, IOOptionBits options) {
+    IOHIDEventRef e = IOHIDEventCreateProximtyLevelEvent(a, ts, mask, probability, options);
+    if (e) StoreLE(EVT_DATA(e) + 18, 2, 1);
+    return e;
+}
+/* the double comes first in the register order, as in the decompile */
+IOHIDEventRef IOHIDEventCreateAtmosphericPressureEvent(IOHIDFloat level, CFAllocatorRef a, uint64_t ts, uint32_t sequence, IOOptionBits options) {
+    IOHIDEventRef e = Make(a, 31, ts, options | kOptAbsolute);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + 16, 4, FixedFromDouble(level));
+    StoreLE(EVT_DATA(e) + 20, 4, sequence);
+    return e;
+}
+
+IOHIDEventRef IOHIDEventCreatePolarOrientationEvent(IOHIDFloat x, IOHIDFloat y, IOHIDFloat z, CFAllocatorRef a, uint64_t ts, IOOptionBits options) {
+    IOHIDEventRef e = Make(a, 10, ts, options);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + 16, 4, FixedFromDouble(x));
+    StoreLE(EVT_DATA(e) + 20, 4, FixedFromDouble(y));
+    StoreLE(EVT_DATA(e) + 24, 4, FixedFromDouble(z));
+    StoreLE(EVT_DATA(e) + 32, 4, 0);
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateOrientationEvent(IOHIDFloat x, IOHIDFloat y, IOHIDFloat z, CFAllocatorRef a, uint64_t ts, IOOptionBits options) {
+    return IOHIDEventCreatePolarOrientationEvent(x, y, z, a, ts, options);
+}
+IOHIDEventRef IOHIDEventCreateQuaternionOrientationEvent(IOHIDFloat qx, IOHIDFloat qy, IOHIDFloat qz, IOHIDFloat qw, CFAllocatorRef a,
+                                                         uint64_t ts, IOOptionBits options) {
+    IOHIDEventRef e = Make(a, 10, ts, options);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + 16, 4, FixedFromDouble(qx));
+    StoreLE(EVT_DATA(e) + 20, 4, FixedFromDouble(qy));
+    StoreLE(EVT_DATA(e) + 24, 4, FixedFromDouble(qz));
+    StoreLE(EVT_DATA(e) + 28, 4, FixedFromDouble(qw));
+    StoreLE(EVT_DATA(e) + 32, 4, 3);
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateDeviceOrientationEventWithUsage(CFAllocatorRef a, uint64_t ts, uint32_t usage) {
+    IOHIDEventRef e = Make(a, 10, ts, 0);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + 32, 4, 1);
+    StoreLE(EVT_DATA(e) + 16, 4, usage);
+    return e;
+}
+
+IOHIDEventRef IOHIDEventCreateZoomToggleEvent(CFAllocatorRef a, uint64_t ts) { return Make(a, 22, ts, 0); }
+IOHIDEventRef IOHIDEventCreateBrightnessEvent(CFAllocatorRef a, uint64_t ts, uint32_t v0, uint32_t v1, uint64_t v2, IOOptionBits options) {
+    IOHIDEventRef e = Make(a, 38, ts, options);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + 16, 4, v0);
+    StoreLE(EVT_DATA(e) + 20, 4, v1);
+    StoreLE(EVT_DATA(e) + 24, 8, v2);
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateBiometricEvent(IOHIDFloat level, CFAllocatorRef a, uint64_t ts, uint32_t eventType, IOOptionBits options) {
+    IOHIDEventRef e = Make(a, 29, ts, options | kOptAbsolute);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + 16, 4, eventType);
+    StoreLE(EVT_DATA(e) + 20, 4, FixedFromDouble(level));
+    StoreLE(EVT_DATA(e) + 24, 4, 0);
+    EVT_DATA(e)[32] = 0;
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateHeartRateEvent(CFAllocatorRef a, uint64_t ts, uint32_t bpm) {
+    IOHIDEventRef e = Make(a, 43, ts, 0);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + 16, 4, bpm);
+    StoreF64(e, 24, 1.0);
+    StoreLE(EVT_DATA(e) + 32, 2, 0);
+    StoreLE(EVT_DATA(e) + 36, 4, 0);
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateMotionActivtyEvent(IOHIDFloat confidence, CFAllocatorRef a, uint64_t ts, uint32_t activity) {
+    IOHIDEventRef e = Make(a, 33, ts, 0);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + 20, 4, FixedFromDouble(confidence));
+    StoreLE(EVT_DATA(e) + 16, 4, activity);
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateMotionGestureEvent(IOHIDFloat progress, CFAllocatorRef a, uint64_t ts, uint32_t gesture) {
+    IOHIDEventRef e = Make(a, 34, ts, 0);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + 20, 4, FixedFromDouble(progress));
+    StoreLE(EVT_DATA(e) + 16, 4, gesture);
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateGameControllerEvent(CFAllocatorRef a, uint64_t ts, uint32_t v0, uint32_t v1, uint32_t v2, uint32_t v3,
+                                                  uint32_t v4, uint32_t v5, uint32_t v6, uint32_t v7, uint32_t v8, uint32_t v9,
+                                                  uint32_t v10, uint32_t v11, uint32_t v12, uint32_t v13, uint32_t v14, uint32_t v15,
+                                                  uint32_t v16, IOOptionBits options) {
+    IOHIDEventRef e = Make(a, 35, ts, options);
+    if (!e) return NULL;
+    const uint32_t v[17] = {v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16};
+    for (unsigned i = 0; i < 17; i++) StoreLE(EVT_DATA(e) + 16 + 4 * i, 4, v[i]);
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateTouchSensitiveButtonEvent(IOHIDFloat x, IOHIDFloat y, CFAllocatorRef a, uint64_t ts, uint16_t usagePage,
+                                                        uint16_t usage, int32_t state, IOOptionBits options) {
+    IOHIDEventRef e = Make(a, 42, ts, options);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + 16, 2, usagePage);
+    StoreLE(EVT_DATA(e) + 18, 2, usage);
+    StoreF64(e, 24, x);
+    StoreF64(e, 32, y);
+    EVT_DATA(e)[40] = state != 0;
+    StoreLE(EVT_DATA(e) + 44, 4, 0);
+    for (unsigned o = 48; o <= 72; o += 8) StoreLE(EVT_DATA(e) + o, 8, 0x7ff8000000000000ull);      /* NaN: no radius */
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateTouchSensitiveButtonEventWithRadius(IOHIDFloat r0, IOHIDFloat r1, IOHIDFloat x, IOHIDFloat y, IOHIDFloat r2,
+                                                                  IOHIDFloat r3, CFAllocatorRef a, uint64_t ts, uint16_t usagePage,
+                                                                  uint16_t usage, uint32_t v44, int32_t state, IOOptionBits options) {
+    IOHIDEventRef e = Make(a, 42, ts, options);
+    if (!e) return NULL;
+    StoreF64(e, 48, r0);
+    StoreF64(e, 56, r1);
+    StoreF64(e, 24, x);
+    StoreF64(e, 32, y);
+    StoreF64(e, 64, r2);
+    StoreF64(e, 72, r3);
+    StoreLE(EVT_DATA(e) + 44, 4, v44);
+    StoreLE(EVT_DATA(e) + 16, 2, usagePage);
+    StoreLE(EVT_DATA(e) + 18, 2, usage);
+    EVT_DATA(e)[40] = state != 0;
+    return e;
+}
+IOHIDEventRef IOHIDEventCreateForceStageEvent(IOHIDFloat d0, IOHIDFloat d1, IOHIDFloat d2, IOHIDFloat d3, IOHIDFloat d4, CFAllocatorRef a,
+                                              uint64_t ts, uint32_t v0, uint8_t v1, IOOptionBits options) {
+    IOHIDEventRef e = Make(a, 41, ts, options);
+    if (!e) return NULL;
+    StoreLE(EVT_DATA(e) + 16, 4, v0);
+    EVT_DATA(e)[20] = v1;
+    StoreF64(e, 24, d0);
+    StoreF64(e, 32, d1);
+    StoreF64(e, 40, d2);
+    StoreF64(e, 48, d3);
+    StoreF64(e, 56, d4);
+    return e;
+}
