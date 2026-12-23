@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- hid-stub as the job of com.apple.iohideventsystem for the no-Apple root (github.com/pearOS-bsd/d, darwin/no-mac): started at the first look-up. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.apple.iohideventsystem</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/libexec/pearos/hid-stub</string>
+	</array>
+	<key>MachServices</key>
+	<dict>
+		<key>com.apple.iohideventsystem</key>
+		<true/>
+	</dict>
+</dict>
+</plist>
