@@ -21,7 +21,7 @@ $CC -w -o "$O/have" "$O/have.c"
 sed 's/.*/#define & pear_&/' "$O/names-all.txt" > "$O/rename.h"
 { echo '#include <stdint.h>'
   sed 's/.*/extern void pear_&(void);/' "$O/names-all.txt"
-  sed 's/.*/extern void \&(void);/' "$O/names.txt"
+  sed 's/.*/extern void &(void);/' "$O/names.txt"
   echo 'struct pear_tuple { const void *replacement; const void *replacee; };'
   echo '__attribute__((used, section("__DATA,__interpose"))) static const struct pear_tuple pear_table[] = {'
   sed 's/.*/    { (const void *)pear_&, (const void *)& },/' "$O/names.txt"
