@@ -1,6 +1,7 @@
 # IOPMrootDomain: what a Mac program needs from the system for sleep and wake notifications
 
-Status: proposal (2026-12-23).  Written for the legacy `securityd` (Security repository), whose power watcher is inert on pearOS because the call below fails; the same
+Status (2026-12-24): pieces 1 and 2 (registry nodes, the root domain opens and takes the calls) are in `darwinator`; piece 3 (sleep and wake messages) is not built.
+Proposal of 2026-12-23:  Written for the legacy `securityd` (Security repository), whose power watcher is inert on pearOS because the call below fails; the same
 call is made by many other Mac programs (loginwindow, WindowServer, powerd clients, Dock, every app that wants to know about sleep).  Nothing here is built yet.
 
 ## The call
