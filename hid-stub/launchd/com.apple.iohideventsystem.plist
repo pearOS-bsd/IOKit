@@ -11,8 +11,9 @@
 	</array>
 	<key>MachServices</key>
 	<dict>
+		<!-- ResetAtClose as in the Mac's WindowServer job: clients see the port die and reconnect -->
 		<key>com.apple.iohideventsystem</key>
-		<true/>
+		<dict><key>ResetAtClose</key><true/></dict>
 	</dict>
 </dict>
 </plist>
