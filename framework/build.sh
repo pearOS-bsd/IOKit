@@ -45,12 +45,15 @@ cc -E -x c -undef -D__MIGCOM__ -D__x86_64__ -D__LP64__ -DKERNEL_USER=1 -DLIBSYSC
 	(cd "$O/mig" && "$W/build/mig/migcom" -header "$O/mig/mach/mach_port.h" -user /dev/null -server /dev/null -sheader /dev/null >/dev/null)
 cc -E -x c -undef -D__MIGCOM__ -D__x86_64__ -D__LP64__ -DIOKIT -D__IOKIT_LIBRARY__ $T -nostdinc -I"$I" -I"$W/xnu/osfmk" -I"$U" "$U/iokitmig.defs" |
 	(cd "$O/mig" && "$W/build/mig/migcom" -novouchers -header iokitmig64.h -user iokitmig64.c -server /dev/null -sheader /dev/null >/dev/null)
-CF="$T -D__DARWIN_UNIX03=1 -D__DARWIN_64_BIT_INO_T=1 -DPRIVATE=1 -DIOKIT=1 -D__IOKIT_LIBRARY__=1 -nostdinc -isystem $RES -isystem $H -I$O/mig -I$U -isystem $I -idirafter $W/sdk/stubs -idirafter $W/xnu/EXTERNAL_HEADERS -idirafter $W/xnu/osfmk -fblocks -O1 -w -Wno-int-conversion -Werror=implicit-function-declaration -include $W/xnu/osfmk/mach/notify.h -include mach/vm_map.h -idirafter $W/libdispatch -idirafter $W/libdispatch/private -D__API_DEPRECATED_WITH_REPLACEMENT(...)= -D__SPI_DEPRECATED_WITH_REPLACEMENT(...)= -fvisibility=default"
+CF="$T -D__DARWIN_ONLY_UNIX_CONFORMANCE=1 -D__DARWIN_UNIX03=1 -D__DARWIN_64_BIT_INO_T=1 -DPRIVATE=1 -DIOKIT=1 -D__IOKIT_LIBRARY__=1 -nostdinc -isystem $RES -isystem $H -I$O/mig -I$U -isystem $I -idirafter $W/sdk/stubs -idirafter $W/xnu/EXTERNAL_HEADERS -idirafter $W/xnu/osfmk -fblocks -O1 -w -Wno-int-conversion -Werror=implicit-function-declaration -include $W/xnu/osfmk/mach/notify.h -include mach/vm_map.h -idirafter $W/libdispatch -idirafter $W/libdispatch/private -D__API_DEPRECATED_WITH_REPLACEMENT(...)= -D__SPI_DEPRECATED_WITH_REPLACEMENT(...)= -fvisibility=default"
 fail=0; objs=""
 for f in "$U/IOKitLib.c" "$U/IOCFSerialize.c" "$U/IOCFUnserialize.tab.c" "$U/IOCFPlugIn.c" "$U/IOCFURLAccess.c" "$U/IODataQueueClient.c" "$R/src/hid/IOHIDEvent.c" "$O/mig/iokitmig64.c"; do
 	o="$O/o/$(basename "$f" | tr . _).o"; objs="$objs $o"
-	"$CC" $CF -c "$f" -o "$o" 2>"$o.log" || { fail=$((fail+1)); echo "FAILED ${f##*/}: $(grep -m3 error: "$o.log" | sed 's|.*/||')"; }
+	extra=""; case $f in */IOCFURLAccess.c) extra="-D_DARWIN_NO_64_BIT_INODE -U__DARWIN_64_BIT_INO_T";; esac	# it calls getdirentries, which has no 64-bit inode form
+	"$CC" $CF $extra -c "$f" -o "$o" 2>"$o.log" || { fail=$((fail+1)); echo "FAILED ${f##*/}: $(grep -m3 error: "$o.log" | sed 's|.*/||')"; }
 done
+# iokit_user_client_trap (mach trap 100)
+"$CC" $T -c "$F/iotrap.s" -o "$O/o/IOTrap.o"; objs="$objs $O/o/IOTrap.o"
 [ $fail = 0 ] || exit 1
 V="$O/IOKit.framework/Versions/A"; mkdir -p "$V"
 tbd() { printf -- "--- !tapi-tbd\ntbd-version:     4\ntargets:         [ x86_64-macos ]\ninstall-name:    '%s'\ncurrent-version: 1\nexports:\n  - targets:         [ x86_64-macos ]\n    symbols:         [ dyld_stub_binder ]\n...\n" "$2" > "$O/$1.tbd"; }
