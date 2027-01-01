@@ -2,6 +2,7 @@
 
 The IOKit side that Mac programs and daemons talk to, in user space.  (The kernel half, the registry nodes `io_nodes` served over Mach IPC — IOSurfaceRoot, IONameMatch, `io_registry_entry_get_property_bin_buf` — lives in `darwinator`: `src/mach_ipc.c`.)
 
+- `framework/` — IOKit.framework: Apple's IOKitUser (registry, services, user clients, CF serializer, plug-ins) and our IOHIDEvent, built on FreeBSD (`framework/build.sh`).
 - `hid-stub/` — `hid-stub`, a stand-in for `com.apple.iohideventsystem`: takes the service from launchd, answers the open with a port and everything else with success; for finding out what a client of the HID event system sends, and as the base of the real replacement.
 
 - `src/hid/IOHIDEvent.c` — the IOHIDEvent object of IOKit.framework (105 of the 141 `IOHIDEvent*` exports; keyboard, button, pointer, scroll, digitizer / finger, gesture creators, field accessors, tree, serialisation), written from observation of Apple's IOKit: `tests/hid/probe-layout.c` + `tools/hid/gen-field-table.py` make the field table, `tests/hid/run-diff.sh` runs one transcript program against Apple's IOKit and against ours and diffs it (identical, 19,236 lines), `tests/hid/run-override.sh` puts ours in place of Apple's on a Mac with dyld interposition.  Details and the list of what is missing: https://github.com/pearOS-bsd/docs/blob/main/development/IOHID-EVENT.md
