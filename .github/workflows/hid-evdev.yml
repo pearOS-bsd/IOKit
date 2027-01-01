@@ -1,0 +1,11 @@
+name: hid-evdev
+on:
+  push:
+    paths: ['hid-evdev/**', 'include/**', '.github/workflows/hid-evdev.yml']
+  workflow_dispatch:
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ARCH=$(uname -m) sh hid-evdev/build.sh "$RUNNER_TEMP/out"

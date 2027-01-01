@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- the evdev devices as virtual services of the HID event system; only where the Mach-O WindowServer hosts that system -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.pearos.hid-evdev</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/libexec/pearos/pear-hid-evdev</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+</dict>
+</plist>
