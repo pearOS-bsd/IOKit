@@ -20,6 +20,12 @@ extern IOHIDEventRef IOHIDEventCreateKeyboardEvent(CFAllocatorRef, uint64_t ts, 
 extern IOHIDEventRef IOHIDEventCreateRelativePointerEvent(CFAllocatorRef, uint64_t ts, double x, double y, double z, uint32_t buttons, uint32_t oldButtons, uint32_t options);
 extern IOHIDEventRef IOHIDEventCreateScrollEvent(CFAllocatorRef, uint64_t ts, double x, double y, double z, uint32_t options);
 extern void IOHIDEventSetRepeat(IOHIDEventRef, Boolean);
+extern IOHIDEventRef IOHIDEventCreateScaleEvent(CFAllocatorRef, uint64_t ts, double x, double y, double z, uint32_t options);
+extern IOHIDEventRef IOHIDEventCreateRotationEvent(CFAllocatorRef, uint64_t ts, double x, double y, double z, uint32_t options);
+extern void IOHIDEventSetPhase(IOHIDEventRef, uint8_t);
+extern uint8_t IOHIDEventGetPhase(IOHIDEventRef);
+extern void IOHIDEventSetScrollMomentum(IOHIDEventRef, int32_t);
+extern uint32_t IOHIDEventGetScrollMomentum(IOHIDEventRef);
 extern uint32_t IOHIDEventGetType(IOHIDEventRef);
 extern long IOHIDEventGetIntegerValue(IOHIDEventRef, uint32_t field);
 extern double IOHIDEventGetFloatValue(IOHIDEventRef, uint32_t field);

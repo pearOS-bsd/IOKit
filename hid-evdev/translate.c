@@ -62,7 +62,25 @@ static void take(struct pear_dev *d, int type, int code, int value)
 	}
 }
 
+int pear_dev_tick(struct pear_dev *d, double now_ms) { return d->is_tp && ws_tp_tick(&d->tp, d, now_ms); }
+
 /* what touchpad.c makes */
+void ws_tp_scroll(ws_server *d, double dx, double dy, int phase, int momentum)
+{
+	IOHIDEventRef e = IOHIDEventCreateScrollEvent(NULL, mach_absolute_time(), dx, dy, 0, 0);
+	if (!e) return;
+	if (phase) IOHIDEventSetPhase(e, (uint8_t)phase);
+	if (momentum) IOHIDEventSetScrollMomentum(e, momentum);
+	emit(d, e);
+}
+void ws_tp_gesture(ws_server *d, int type, double value, int phase)
+{
+	uint64_t ts = mach_absolute_time();
+	IOHIDEventRef e = type == TP_SCALE ? IOHIDEventCreateScaleEvent(NULL, ts, 0, 0, value, 0) : IOHIDEventCreateRotationEvent(NULL, ts, 0, 0, value, 0);
+	if (!e) return;
+	IOHIDEventSetPhase(e, (uint8_t)phase);
+	emit(d, e);
+}
 void ws_input_feed(ws_input *in, ws_server *d, int type, int code, int value) { (void)in; take(d, type, code, value); }
 
 void pear_dev_event(struct pear_dev *d, int type, int code, int value, double now_ms)

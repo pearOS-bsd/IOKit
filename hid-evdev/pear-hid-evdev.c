@@ -9,13 +9,13 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <notify.h>
-#include <stdatomic.h>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 /* FreeBSD's <dev/evdev/input.h>: the ioctl numbers are made with the same macros on both systems */
@@ -30,7 +30,7 @@ struct dev { struct pear_dev d; int fd; dev_t rdev; IOHIDVirtualServiceClientRef
 static struct dev devs[MAXDEV];
 static IOHIDEventSystemClientRef client;
 static int verbose;
-static atomic_int renew;
+static int renew;				/* set on the queue, taken by the main loop: __atomic (the open header tree has no stdatomic.h) */
 
 static void dispatch(struct pear_dev *d, IOHIDEventRef e)
 {
@@ -132,10 +132,10 @@ int main(int argc, char **argv)
 	for (int i = 0; i < MAXDEV; i++) devs[i].fd = -1;
 	dispatch_queue_t q = dispatch_queue_create("com.pearos.hid-evdev", DISPATCH_QUEUE_SERIAL);
 	int token;
-	notify_register_dispatch("com.apple.iohideventsystem.available", &token, q, ^(int t) { (void)t; atomic_store(&renew, 1); });
+	notify_register_dispatch("com.apple.iohideventsystem.available", &token, q, ^(int t) { (void)t; __atomic_store_n(&renew, 1, __ATOMIC_SEQ_CST); });
 	connect_client(q);
 	for (;;) {
-		if (atomic_exchange(&renew, 0)) {				/* the old client is left alone: Apple's code may still be using it on the queue */
+		if (__atomic_exchange_n(&renew, 0, __ATOMIC_SEQ_CST)) {				/* the old client is left alone: Apple's code may still be using it on the queue */
 			for (int i = 0; i < MAXDEV; i++) if (devs[i].fd >= 0) drop(&devs[i]);
 			connect_client(q);
 		}
@@ -145,7 +145,12 @@ int main(int argc, char **argv)
 		for (int i = 0; i < MAXDEV; i++) if (devs[i].fd >= 0) { p[n].fd = devs[i].fd; p[n].events = POLLIN; map[n++] = i; }
 		time_t until = time(NULL) + 2;
 		do {
-			if (poll(p, (nfds_t)n, 2000) <= 0) break;
+			int momentum = 0;
+			struct timespec now;
+			clock_gettime(CLOCK_REALTIME, &now);		/* the clock of the events' times */
+			for (int i = 0; i < n; i++) if (devs[map[i]].fd >= 0) momentum |= pear_dev_tick(&devs[map[i]].d, now.tv_sec * 1000.0 + now.tv_nsec / 1e6);
+			int got = poll(p, (nfds_t)n, momentum ? 16 : 2000);
+			if (got < 0 || (got == 0 && !momentum)) break;
 			int gone = 0;
 			for (int i = 0; i < n; i++) if (p[i].revents) { take(&devs[map[i]]); if (devs[map[i]].fd < 0) gone = 1; }
 			if (gone) break;
