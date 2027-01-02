@@ -43,6 +43,12 @@ IOSurfaceRoot, display and storage nodes), `io_registry_entry_from_path` (MIG id
 one), `io_service_add_interest_notification_64` (id 2869: answers with an object that never fires).  So step 1 fails (no IOPower plane, no `IOPMrootDomain`), and Apple's `IOPowerWatcher`
 (`libsecurity_utilities/lib/powerwatch.cpp`) throws, so securityd's `Server` cannot even be made; the copy in `Security/src/securityd/powerwatch.cpp` stays inert instead.
 
+## Done (2027-01-02)
+
+Pieces 2 and 3 below are in `darwinator`: the user client's allow, cancel and sleep selectors, and the notifications from the
+`power_suspend_early` / `power_resume` event handlers (`src/mach_ipc.c`, "Sleep and wake").  There is no `CanSystemSleep` (no idle
+sleep).  The test is `darwinator/tests/mac/sleepnotify.c`.  The text below is the plan as it was written before.
+
 ## Proposal (three pieces, smallest first)
 
 1. **Registry nodes** in `darwinator` (`io_nodes`): `IORootParent` -> `IOPowerConnection` -> `IOPMrootDomain` in the IOPower plane, with the properties above (`IOUserClientClass`,
